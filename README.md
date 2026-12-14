@@ -132,3 +132,14 @@ importés sur une console.
 
 ## Licence
 MIT. Pas affilié à Sony Interactive Entertainment. PlayStation et PS4 sont des marques de Sony.
+
+## Images des trophées : `TROPHY.TRP`
+
+Les images ne sont pas dans l'export Apollo. Elles se trouvent dans `/user/trophy/conf/<NPWR>/TROPHY.TRP`, à côté de `TRPPARAM.INI`, qui contient `NPCOMMID=<NPWR>`.
+
+Format, en big-endian :
+
+- en-tête : magic `DC A2 4D 00`, version 3, taille du fichier (u64), nombre d'entrées, taille d'une entrée (`0x40`) ;
+- table des entrées à partir de `0x60` : nom (32 octets), offset (u64), taille (u64), drapeaux (u32).
+
+Les `.ESFM` (textes, drapeaux `3`) sont chiffrés. Les `.PNG` (`ICON0`, `TROPxxx`, `GRxxx`, drapeaux `0`) sont en clair et s'extraient directement.
