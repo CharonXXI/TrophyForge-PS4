@@ -19,7 +19,7 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 | ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
 | ✅ | **Affichage validé sur console** : trophée visible avec la date choisie, progression 11 % (14/12/2026) |
 | ✅ | Compteur platine à 1 expliqué et corrigé (bitset des trophées obtenus) : **validé sur console**, 0 platine · 1 or · 1 argent · 11 % |
-| ✅ | Erreur NP-35645-3 : **sans lien avec nos fichiers**, elle apparaît aussi sur des jeux jamais modifiés (côté console/réseau) |
+| ⏳ | Erreur NP-35645-3 sur tous les jeux, apparue après les tests : piste = trophy_local.db modifiée (test : laisser la console la reconstruire) |
 | ⏳ | 4 octets du journal encore inconnus |
 | 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
 
