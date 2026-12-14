@@ -2,6 +2,10 @@
 
 # Trophy Forge PS4
 
+> L'app **Trophy Forge PS4** (dans le dépôt [TrophyForge](https://github.com/CharonXXI/TrophyForge)) applique ce format : export Apollo → trophées, dates cohérentes, PSTHC / PSNProfiles → dossier à réimporter.
+
+![Trophy Forge PS4](docs/img/app_editeur.png)
+
 Recherche et code pour lire et modifier les **trophées PS4** : débloquer un trophée **à la date de son choix**,
 avec la progression, les sessions et le journal cohérents, dans les fichiers déchiffrés d'un set
 (export Apollo) **et** dans la base que la console affiche.
