@@ -18,7 +18,7 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 | ✅ | Fichiers modifiés importés avec Apollo : **acceptés par la PS4** (ré-export identique) |
 | ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
 | ✅ | **Affichage validé sur console** : trophée visible avec la date choisie, progression 11 % (14/12/2026) |
-| ✅ | Compteur platine à 1 expliqué et corrigé : l'octet pris pour la progression est un bitset des trophées obtenus |
+| ✅ | Compteur platine à 1 expliqué et corrigé (bitset des trophées obtenus) : **validé sur console**, 0 platine · 1 or · 1 argent · 11 % |
 | ⏳ | Erreur NP-35645-3 à l'ouverture d'un trophée / du jeu : à retester avec le bitset corrigé |
 | ⏳ | 4 octets du journal encore inconnus |
 | 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
