@@ -17,7 +17,8 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 | ✅ | Déblocage avec date choisie, **reproduit à l'octet près** ce qu'écrit la console |
 | ✅ | Fichiers modifiés importés avec Apollo : **acceptés par la PS4** (ré-export identique) |
 | ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
-| ⏳ | Validation de l'affichage avec la base modifiée |
+| ✅ | **Affichage validé sur console** : trophée visible avec la date choisie, progression 11 % (14/12/2026) |
+| ⚠️ | Erreur NP-35645-3 à l'ouverture d'un trophée / du jeu, et compteur platine affiché à 1 : en cours d'analyse |
 | ⏳ | 4 octets du journal encore inconnus |
 | 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
 
