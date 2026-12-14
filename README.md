@@ -26,7 +26,7 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 ```
 ps4trophy/trp.py   lecture d'un set, compte PSN, déblocage d'un trophée
 ps4trophy/db.py    recopie l'état du set dans trophy_local.db
-tests/             3 tests (reproduction exacte, compte, base)
+tests/             4 tests (reproduction exacte, compte, base, cohérence)
 exemples/A_Way_Out_NPWR13087_00/   un vrai set, anonymisé, à chaque étape
    1_export_initial/          aucun trophée
    2_apres_trophee1_en_jeu/   après un trophée obtenu EN JOUANT (référence)
@@ -38,7 +38,7 @@ docs/img/ICON0.png            icône du futur homebrew
 ## Utilisation
 
 ```bash
-python3 -m pytest -q                                             # 3 passed
+python3 -m pytest -q                                             # 4 passed
 python3 -m ps4trophy.trp exemples/A_Way_Out_NPWR13087_00/4_export_apres_import
 ```
 
@@ -96,14 +96,21 @@ instant ~1 s plus tard avec les microsecondes).
 - **Aucune signature ne change** quand un trophée tombe : la protection, c'est le conteneur chiffré.
 - **Le set porte l'ID du compte** (bloc 2) : `set_account()` le change, comme « adapter à mon compte » sur PS3.
   Non testé sur console.
-- **Progression %** = points obtenus / points totaux, platine non compté (Or 90, Argent 30, Bronze 15),
-  arrondi vers le bas. Vérifié sur 40 jeux.
+- **Progression %** = points obtenus / points totaux, **DLC compris**, platine non compté (Or 90, Argent 30,
+  Bronze 15), arrondi vers le bas. Conforme pour 38 jeux sur 40 ; deux jeux à DLC s'en écartent encore.
+- **Les 4 octets du journal** n'existent que dans les entrées « trophée » (l'entrée « installation » a une autre
+  disposition). Un seul échantillon produit par la console à ce jour (`814e4850`) : ce n'est ni un CRC32, ni un
+  Adler-32, ni le début d'un MD5/SHA-1/SHA-256 des champs de l'entrée, du compte ou du NPWR (255 combinaisons
+  testées). Il faut un deuxième trophée obtenu en jeu pour savoir s'ils sont constants ou propres à chaque entrée.
 
 ### La base affichée (trophy_local.db)
 `tbl_trophy_title` (un jeu : progression, compteurs par type, dates, révisions des fichiers),
 `tbl_trophy_flag` (un trophée : visible, obtenu, `time_unlocked`, `time_unlocked_uc` au format
 `2026-12-12T21:57:46.00Z`), `tbl_trophy_group` (packs), `tbl_trophy_title_entry`.
 **L'import Apollo ne la met pas à jour** : il faut écrire les deux, d'où `db.sync_db`.
+`db.check_counts` vérifie que les compteurs de chaque jeu (par type) et la progression correspondent aux
+trophées obtenus : utile pour contrôler une base après import ou modification.
+La base **ne contient pas l'ID du compte** (vérifié sur deux bases réelles) : il n'est que dans les fichiers du set.
 
 ### Outils existants (relus)
 - **Apollo** (bucanero) : export / import des fichiers déchiffrés ; son déblocage « XMB only » écrit seulement

@@ -65,3 +65,38 @@ def sync_db(db_path: str, ts: PS4TrophySet) -> dict:
         return {"jeu": ts.np_id, "progression": ts.progress(), "obtenus": n, "integrite": ok}
     finally:
         c.close()
+
+
+POINTS = {1: 0, 2: 90, 3: 30, 4: 15}
+
+
+def check_counts(db_path: str) -> list[dict]:
+    """Vérifie, pour chaque jeu, que les compteurs de tbl_trophy_title correspondent aux trophées
+    obtenus dans tbl_trophy_flag (par type) et que la progression suit la formule aux points.
+    Renvoie la liste des écarts (vide = base cohérente). Sert à valider un import ou une modification."""
+    c = sqlite3.connect(db_path)
+    try:
+        out = []
+        for tid, np_id, prog, n, *by in c.execute(
+                "SELECT id, trophy_title_id, progress, unlocked_trophy_num, unlocked_platinum_num, "
+                "unlocked_gold_num, unlocked_silver_num, unlocked_bronze_num FROM tbl_trophy_title").fetchall():
+            rows = c.execute("SELECT grade, unlocked, groupid FROM tbl_trophy_flag WHERE title_id=?", (tid,)).fetchall()
+            got = {g: sum(1 for gr, u, _ in rows if u and gr == g) for g in (1, 2, 3, 4)}
+            # progression sur TOUS les trophées, DLC compris (38 jeux sur 40 conformes ; 2 jeux à DLC
+            # s'en écartent encore : règle exacte des packs à confirmer)
+            tot = sum(POINTS.get(gr, 0) for gr, _, _ in rows)
+            pts = sum(POINTS.get(gr, 0) for gr, u, _ in rows if u)
+            calc = pts * 100 // tot if tot else 0
+            diff = {}
+            if n != sum(got.values()):
+                diff["unlocked_trophy_num"] = (n, sum(got.values()))
+            for g, v in zip((1, 2, 3, 4), by):
+                if v != got[g]:
+                    diff[FIELD[g]] = (v, got[g])
+            if prog != calc:
+                diff["progress"] = (prog, calc)
+            if diff:
+                out.append({"jeu": np_id, "ecarts": diff})
+        return out
+    finally:
+        c.close()

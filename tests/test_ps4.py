@@ -38,3 +38,8 @@ def test_base(tmp_path):
     shutil.copy(os.path.join(src, "trophy_local.db"), tmp_path / "t.db")
     r = db.sync_db(str(tmp_path / "t.db"), trp.PS4TrophySet(src))
     assert r == {"jeu": "NPWR13087_00", "progression": 11, "obtenus": 2, "integrite": "ok"}
+
+
+def test_coherence_base():
+    p = os.path.join(DATA, "4_export_apres_import", "trophy_local.db")
+    assert db.check_counts(p) == []
