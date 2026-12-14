@@ -1,0 +1,122 @@
+<p align="center"><img src="docs/img/ICON0.png" width="160" alt="Trophy Forge PS4"></p>
+
+# Trophy Forge PS4
+
+Recherche et code pour lire et modifier les **trophées PS4** : débloquer un trophée **à la date de son choix**,
+avec la progression, les sessions et le journal cohérents, dans les fichiers déchiffrés d'un set
+(export Apollo) **et** dans la base que la console affiche.
+
+> Projet de recherche, en cours. Rien ici n'est encore un outil prêt à l'emploi : un homebrew PS4 est prévu.
+> Version PS3 (application Mac / Windows) : [CharonXXI/TrophyForge](https://github.com/CharonXXI/TrophyForge).
+
+## Où on en est
+
+| | |
+|---|---|
+| ✅ | Format de `TRPTITLE.DAT` / `TRPTRANS.DAT` décodé |
+| ✅ | Déblocage avec date choisie, **reproduit à l'octet près** ce qu'écrit la console |
+| ✅ | Fichiers modifiés importés avec Apollo : **acceptés par la PS4** (ré-export identique) |
+| ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
+| ⏳ | Validation de l'affichage avec la base modifiée |
+| ⏳ | 4 octets du journal encore inconnus |
+| 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
+
+## Contenu
+
+```
+ps4trophy/trp.py   lecture d'un set, compte PSN, déblocage d'un trophée
+ps4trophy/db.py    recopie l'état du set dans trophy_local.db
+tests/             3 tests (reproduction exacte, compte, base)
+exemples/A_Way_Out_NPWR13087_00/   un vrai set, anonymisé, à chaque étape
+   1_export_initial/          aucun trophée
+   2_apres_trophee1_en_jeu/   après un trophée obtenu EN JOUANT (référence)
+   3_notre_zip_trophee2/      + un trophée écrit par notre code
+   4_export_apres_import/     ré-export après import Apollo (= identique au 3) + base locale
+docs/img/ICON0.png            icône du futur homebrew
+```
+
+## Utilisation
+
+```bash
+python3 -m pytest -q                                             # 3 passed
+python3 -m ps4trophy.trp exemples/A_Way_Out_NPWR13087_00/4_export_apres_import
+```
+
+```python
+import datetime as dt
+from zoneinfo import ZoneInfo
+from ps4trophy import trp, db
+
+ts = trp.PS4TrophySet("dossier_export_apollo")      # contient TRPTITLE.DAT + TRPTRANS.DAT
+ts.unlock(3, dt.datetime(2026, 12, 14, 21, 30, tzinfo=ZoneInfo("Europe/Paris")))
+ts.save()
+db.sync_db("trophy_local.db", ts)                   # copie de la base récupérée par FTP
+```
+
+Puis, sur la PS4 (jailbreak + GoldHEN + Apollo) :
+1. Copier `TRPTITLE.DAT` et `TRPTRANS.DAT` par FTP dans le dossier d'export d'Apollo, **sur la console** :
+   `/data/apollo/<utilisateur>/<NPWR>_<dossier>/`.
+2. Apollo → Trophies → le jeu → **Import decrypted trophy files** (les deux fichiers, un par un).
+3. Remplacer `/user/home/<utilisateur>/trophy/db/trophy_local.db` par la base modifiée (garder l'original).
+4. Redémarrer.
+
+⚠️ Toujours garder une copie des originaux. Sur un profil lié au PSN, les trophées modifiés peuvent être
+synchronisés et le compte banni.
+
+## Ce qu'on sait
+
+### Les fichiers sur la console
+| Fichier | Rôle |
+|---|---|
+| `/user/home/<id>/trophy/data/<NPWR>/trophy.img` | conteneur PFS chiffré du set |
+| `/user/home/<id>/trophy/data/<NPWR>/sealedkey` | clé du conteneur, propre au profil et à la console |
+| `/user/home/<id>/trophy/db/trophy_local.db` | base SQLite **affichée** par la console |
+| `/user/home/<id>/trophy/db/trophy_net.db` | copie des données du PSN (rareté, profils consultés), réécrite en ligne |
+
+Le conteneur ne s'ouvre que sur la console elle-même (Apollo le monte avec les fonctions système).
+Un set n'existe sur un profil que si le jeu y a été lancé une fois : pas de « stock » de sets comme sur PS3.
+
+### Format de TRPTITLE.DAT / TRPTRANS.DAT
+Même principe que `TROPUSR.DAT` / `TROPTRNS.DAT` sur PS3 : en-tête, table de blocs (type, taille, nombre,
+offset), chaque entrée = 16 octets d'en-tête + données, big-endian.
+Dates = microsecondes depuis le 01/01/0001 UTC, **toujours par paire** (heure à la seconde, puis le même
+instant ~1 s plus tard avec les microsecondes).
+
+| Fichier / bloc | Contenu |
+|---|---|
+| bloc 2 (les deux fichiers) | +8 révision (+4 par écriture), +16 paire « dernière mise à jour », **+0x20 ID du compte PSN** (8 octets) |
+| TRPTITLE 0x200 / 0x300 | CUSA du jeu / NPWR |
+| TRPTITLE 0x500[k] | fiche fixe : id, type (1 platine, 2 or, 3 argent, 4 bronze), caché |
+| TRPTITLE 0x800[k] | +4 obtenu = 1, +8 = 0x2000, +16 paire de dates |
+| TRPTITLE 0x600 | +0 compteur +1, +0x20 paire « lancement du jeu », +0x30 paire « dernier trophée », +0x60 progression % |
+| TRPTITLE 0x700[0] | groupe du jeu de base : +0x10 paire dernier trophée, +0x20 progression % |
+| TRPTRANS 0x100 | +0x34 nombre d'entrées du journal ; contient aussi un bloc de 0x90 octets au rôle inconnu, qui ne change pas (remplacé par `AA…` dans les exemples) |
+| TRPTRANS 0x200[n] | journal : n°, type (1 installation, 2 trophée), CUSA, id, type du trophée, 0x2000, **4 octets inconnus**, paire de dates |
+
+- **Aucune signature ne change** quand un trophée tombe : la protection, c'est le conteneur chiffré.
+- **Le set porte l'ID du compte** (bloc 2) : `set_account()` le change, comme « adapter à mon compte » sur PS3.
+  Non testé sur console.
+- **Progression %** = points obtenus / points totaux, platine non compté (Or 90, Argent 30, Bronze 15),
+  arrondi vers le bas. Vérifié sur 40 jeux.
+
+### La base affichée (trophy_local.db)
+`tbl_trophy_title` (un jeu : progression, compteurs par type, dates, révisions des fichiers),
+`tbl_trophy_flag` (un trophée : visible, obtenu, `time_unlocked`, `time_unlocked_uc` au format
+`2026-12-12T21:57:46.00Z`), `tbl_trophy_group` (packs), `tbl_trophy_title_entry`.
+**L'import Apollo ne la met pas à jour** : il faut écrire les deux, d'où `db.sync_db`.
+
+### Outils existants (relus)
+- **Apollo** (bucanero) : export / import des fichiers déchiffrés ; son déblocage « XMB only » écrit seulement
+  dans la base, à l'heure actuelle, et compte la progression au nombre de trophées.
+- **PS4 Tools** (xDPx) : déblocage par la base puis méthode « hijack ». **Trophy Unlocker** : pkg fabriqué depuis
+  les fichiers d'un jeu. **GoldHEN** : correctif des horodatages.
+- Aucun outil public trouvé qui écrit des dates choisies dans les vrais fichiers du set.
+
+## Exemples anonymisés
+Les fichiers de `exemples/` viennent d'un vrai export. L'ID du compte y est remplacé par `0123456789abcdef`,
+le bloc inconnu de `TRPTRANS` par des `AA`, et la base ne contient plus que ce jeu (autres jeux, révision
+utilisateur et dates de synchronisation effacés). Ils servent aux tests et à l'étude du format, pas à être
+importés sur une console.
+
+## Licence
+MIT. Pas affilié à Sony Interactive Entertainment. PlayStation et PS4 sont des marques de Sony.

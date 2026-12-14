@@ -1,0 +1,67 @@
+"""Mise à jour de trophy_local.db (la base que la PS4 affiche) à partir d'un set modifié.
+
+/user/home/<utilisateur>/trophy/db/trophy_local.db  (SQLite)
+  tbl_trophy_title : un jeu (progression, compteurs par type, dates, révisions des fichiers)
+  tbl_trophy_flag  : un trophée (visible, obtenu, time_unlocked, time_unlocked_uc)
+  tbl_trophy_group : un pack (DLC)
+  tbl_trophy_title_entry : copie des révisions des fichiers
+
+L'import Apollo met les fichiers dans trophy.img mais ne touche pas à cette base : il faut écrire
+les deux. Ne pas toucher à trophy_net.db (copie des données du PSN, réécrite à chaque connexion).
+"""
+from __future__ import annotations
+
+import sqlite3
+
+from .trp import PS4TrophySet, from_ts
+
+FIELD = {1: "unlocked_platinum_num", 2: "unlocked_gold_num", 3: "unlocked_silver_num", 4: "unlocked_bronze_num"}
+
+
+def iso(d) -> str:
+    """Format de la base : 2026-12-12T21:57:46.00Z (UTC, centièmes)."""
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 10000:02d}Z"
+
+
+def sync_db(db_path: str, ts: PS4TrophySet) -> dict:
+    """Recopie l'état du set (trophées obtenus, dates, progression, révisions) dans la base."""
+    T, R = ts.title, ts.trans
+    c = sqlite3.connect(db_path)
+    try:
+        row = c.execute("SELECT id FROM tbl_trophy_title WHERE trophy_title_id=?", (ts.np_id,)).fetchone()
+        if not row:
+            raise KeyError(f"{ts.np_id} absent de la base : lance le jeu une fois sur ce profil")
+        counts = {k: 0 for k in FIELD}
+        last = None
+        for k, t in enumerate(ts.trophies()):
+            if t["unlocked"]:
+                u = T.entry(0x800, k)
+                a, b = from_ts(T.u64(u + 16)), from_ts(T.u64(u + 24))
+                c.execute("UPDATE tbl_trophy_flag SET visible=1, unlocked=1, time_unlocked=?, time_unlocked_uc=? "
+                          "WHERE trophy_title_id=? AND trophyid=?", (iso(a), iso(b or a), ts.np_id, t["id"]))
+                counts[t["grade"]] = counts.get(t["grade"], 0) + 1
+                if not last or a > last[0]:
+                    last = (a, b or a)
+        n = sum(counts.values())
+        drev = T.u64(T.entry(2) + 8)
+        nrev = R.u64(R.entry(2) + 8)
+        sync = R.u32(R.entry(0x100) + 0x34)
+        sets = ", ".join(f"{FIELD[g]}={counts[g]}" for g in FIELD)
+        args = [ts.progress(), n, sync]
+        q = f"UPDATE tbl_trophy_title SET progress=?, unlocked_trophy_num=?, sync_req_num=?, {sets}"
+        if last:
+            q += ", time_last_unlocked=?, time_last_update=?, time_last_update_uc=?"
+            args += [iso(last[0]), iso(last[0]), iso(last[1])]
+        q += (", data_file_revision=?, trophies_data_file_revision=?, net_trans_file_revision=?, "
+              "trophies_net_trans_file_revision=? WHERE trophy_title_id=?")
+        c.execute(q, args + [drev, drev, nrev, nrev, ts.np_id])
+        c.execute("UPDATE tbl_trophy_title_entry SET data_file_revision=?, net_trans_file_revision=? "
+                  "WHERE trophy_title_id=?", (drev, nrev, ts.np_id))
+        if last:
+            c.execute("UPDATE tbl_trophy_title_entry SET time_last_update=?, time_last_update_uc=? "
+                      "WHERE trophy_title_id=?", (iso(last[0]), iso(last[1]), ts.np_id))
+        c.commit()
+        ok = c.execute("PRAGMA integrity_check").fetchone()[0]
+        return {"jeu": ts.np_id, "progression": ts.progress(), "obtenus": n, "integrite": ok}
+    finally:
+        c.close()
