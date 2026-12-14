@@ -18,7 +18,8 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 | ✅ | Fichiers modifiés importés avec Apollo : **acceptés par la PS4** (ré-export identique) |
 | ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
 | ✅ | **Affichage validé sur console** : trophée visible avec la date choisie, progression 11 % (14/12/2026) |
-| ⚠️ | Erreur NP-35645-3 à l'ouverture d'un trophée / du jeu, et compteur platine affiché à 1 : en cours d'analyse |
+| ✅ | Compteur platine à 1 expliqué et corrigé : l'octet pris pour la progression est un bitset des trophées obtenus |
+| ⏳ | Erreur NP-35645-3 à l'ouverture d'un trophée / du jeu : à retester avec le bitset corrigé |
 | ⏳ | 4 octets du journal encore inconnus |
 | 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
 
@@ -27,7 +28,7 @@ avec la progression, les sessions et le journal cohérents, dans les fichiers d�
 ```
 ps4trophy/trp.py   lecture d'un set, compte PSN, déblocage d'un trophée
 ps4trophy/db.py    recopie l'état du set dans trophy_local.db
-tests/             4 tests (reproduction exacte, compte, base, cohérence)
+tests/             5 tests (reproduction exacte, compte, base, cohérence, bitset)
 exemples/A_Way_Out_NPWR13087_00/   un vrai set, anonymisé, à chaque étape
    1_export_initial/          aucun trophée
    2_apres_trophee1_en_jeu/   après un trophée obtenu EN JOUANT (référence)
@@ -39,7 +40,7 @@ docs/img/ICON0.png            icône du futur homebrew
 ## Utilisation
 
 ```bash
-python3 -m pytest -q                                             # 4 passed
+python3 -m pytest -q                                             # 5 passed
 python3 -m ps4trophy.trp exemples/A_Way_Out_NPWR13087_00/4_export_apres_import
 ```
 
@@ -89,8 +90,8 @@ instant ~1 s plus tard avec les microsecondes).
 | TRPTITLE 0x200 / 0x300 | CUSA du jeu / NPWR |
 | TRPTITLE 0x500[k] | fiche fixe : id, type (1 platine, 2 or, 3 argent, 4 bronze), caché |
 | TRPTITLE 0x800[k] | +4 obtenu = 1, +8 = 0x2000, +16 paire de dates |
-| TRPTITLE 0x600 | +0 compteur +1, +0x20 paire « lancement du jeu », +0x30 paire « dernier trophée », +0x60 progression % |
-| TRPTITLE 0x700[0] | groupe du jeu de base : +0x10 paire dernier trophée, +0x20 progression % |
+| TRPTITLE 0x600 | +0 compteur +1, +0x20 paire « lancement du jeu », +0x30 paire « dernier trophée », **+0x60 bitset des trophées obtenus** (16 octets, bit k = octet k//8, bit k%8) |
+| TRPTITLE 0x700[g] | une entrée par groupe (+0 = n° de groupe, -1 = jeu de base) : +0x10 paire dernier trophée, **+0x20 bitset des trophées obtenus du groupe** |
 | TRPTRANS 0x100 | +0x34 nombre d'entrées du journal ; contient aussi un bloc de 0x90 octets au rôle inconnu, qui ne change pas (remplacé par `AA…` dans les exemples) |
 | TRPTRANS 0x200[n] | journal : n°, type (1 installation, 2 trophée), CUSA, id, type du trophée, 0x2000, **4 octets inconnus**, paire de dates |
 
@@ -98,7 +99,10 @@ instant ~1 s plus tard avec les microsecondes).
 - **Le set porte l'ID du compte** (bloc 2) : `set_account()` le change, comme « adapter à mon compte » sur PS3.
   Non testé sur console.
 - **Progression %** = points obtenus / points totaux, **DLC compris**, platine non compté (Or 90, Argent 30,
-  Bronze 15), arrondi vers le bas. Conforme pour 38 jeux sur 40 ; deux jeux à DLC s'en écartent encore.
+  Bronze 15), arrondi vers le bas. Conforme pour **40 jeux sur 40** après reconstruction de la base par la console.
+- **La console reconstruit `trophy_local.db` à partir des fichiers** : ses compteurs par type viennent du **bitset**
+  0x600 +0x60, pas des fiches. Un bitset faux donne des compteurs faux (cas vécu : platine compté à 1).
+  `repair_bits()` recalcule les bitsets à partir des fiches.
 - **Les 4 octets du journal** n'existent que dans les entrées « trophée » (l'entrée « installation » a une autre
   disposition). Un seul échantillon produit par la console à ce jour (`814e4850`) : ce n'est ni un CRC32, ni un
   Adler-32, ni le début d'un MD5/SHA-1/SHA-256 des champs de l'entrée, du compte ou du NPWR (255 combinaisons

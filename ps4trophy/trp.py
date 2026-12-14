@@ -23,7 +23,7 @@ import struct
 
 EPOCH = dt.datetime(1, 1, 1)
 GRADES = {1: "Platine", 2: "Or", 3: "Argent", 4: "Bronze"}
-POINTS = {1: 0, 2: 90, 3: 30, 4: 15}  # la progression PS4 ne compte pas le platine (vérifié sur 40 jeux)
+POINTS = {1: 0, 2: 90, 3: 30, 4: 15}  # progression PS4 : points, DLC compris, platine à 0 (40 jeux sur 40)
 
 
 def to_ts(d: dt.datetime) -> int:
@@ -36,6 +36,10 @@ def from_ts(v: int):
     if not v or v >= 1 << 62:
         return None
     return (EPOCH + dt.timedelta(microseconds=v)).replace(tzinfo=dt.timezone.utc)
+
+
+def set_bit(buf, off: int, k: int):
+    buf[off + k // 8] |= 1 << (k % 8)
 
 
 def ts_pair(d: dt.datetime) -> bytes:
@@ -115,6 +119,41 @@ class PS4TrophySet:
                         "unlocked": unlocked, "date": from_ts(self.title.u64(u + 16)) if unlocked else None})
         return out
 
+    def group_of(self, k: int) -> int:
+        """Groupe du trophée (fiche 0x500 +0x14) : -1 = jeu de base, sinon n° du pack."""
+        return struct.unpack(">i", self.title.d[self.title.entry(0x500, k) + 0x14:self.title.entry(0x500, k) + 0x18])[0]
+
+    def _group_entry(self, gid: int) -> int:
+        size, count, _ = self.title.blocks[0x700]
+        for j in range(count):
+            o = self.title.entry(0x700, j)
+            if struct.unpack(">i", self.title.d[o:o + 4])[0] == gid:
+                return o
+        return self.title.entry(0x700, 0)
+
+    def unlocked_bits(self) -> int:
+        """Bitset des trophées obtenus (0x600 +0x60, 16 octets, bit k = octet k//8, bit k%8).
+        C'est ce que la console relit pour ses compteurs : il doit suivre les fiches 0x800."""
+        o = self.title.entry(0x600) + 0x60
+        return int.from_bytes(bytes(self.title.d[o:o + 16]), "little")
+
+    def repair_bits(self) -> bool:
+        """Recalcule les bitsets (0x600 et chaque groupe 0x700) à partir des fiches 0x800.
+        Renvoie True si quelque chose a changé."""
+        T = self.title
+        before = bytes(T.d)
+        s = T.entry(0x600) + 0x60
+        T.d[s:s + 16] = bytes(16)
+        size, count, _ = T.blocks[0x700]
+        for j in range(count):
+            o = T.entry(0x700, j) + 0x20
+            T.d[o:o + 16] = bytes(16)
+        for k, t in enumerate(self.trophies()):
+            if t["unlocked"]:
+                set_bit(T.d, s, t["id"])
+                set_bit(T.d, self._group_entry(self.group_of(k)) + 0x20, t["id"])
+        return bytes(T.d) != before
+
     def progress(self) -> int:
         tr = self.trophies()
         tot = sum(POINTS.get(t["grade"], 0) for t in tr)
@@ -137,8 +176,7 @@ class PS4TrophySet:
         T.set_u32(u + 4, 1)
         T.set_u32(u + 8, 0x00002000)
         T.d[u + 16:u + 32] = pair
-        prog = self.progress()
-        # 2) bloc 0x600 : compteur, lancement du jeu, dernier trophée, progression
+        # 2) bloc 0x600 : compteur, lancement du jeu, dernier trophée, bitset des trophées obtenus
         s = T.entry(0x600)
         T.set_u64(s, T.u64(s) + 1)
         start = session_start or (when - dt.timedelta(minutes=random.randint(4, 25)))
@@ -146,11 +184,11 @@ class PS4TrophySet:
             start = from_ts(T.u64(s + 0x20))  # même session que le trophée précédent
         T.d[s + 0x20:s + 0x30] = ts_pair(start)
         T.d[s + 0x30:s + 0x40] = pair
-        T.d[s + 0x60] = prog
-        # 3) bloc 0x700 (groupe du jeu de base) : dernier trophée + progression
-        g = T.entry(0x700, 0)
+        set_bit(T.d, s + 0x60, tid)
+        # 3) bloc 0x700 (une entrée par groupe : jeu de base = -1, puis les packs) : dernier trophée + bitset
+        g = self._group_entry(self.group_of(k))
         T.d[g + 0x10:g + 0x20] = pair
-        T.d[g + 0x20] = prog
+        set_bit(T.d, g + 0x20, tid)
         # 4) bloc 2 : compteur d'écritures + date de dernière mise à jour
         h = T.entry(2)
         T.set_u64(h + 8, T.u64(h + 8) + 4)

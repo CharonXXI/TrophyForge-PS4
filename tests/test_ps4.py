@@ -43,3 +43,13 @@ def test_base(tmp_path):
 def test_coherence_base():
     p = os.path.join(DATA, "4_export_apres_import", "trophy_local.db")
     assert db.check_counts(p) == []
+
+
+def test_bitset_suit_les_fiches(tmp_path):
+    """Le bitset 0x600 (relu par la console pour ses compteurs) doit suivre les trophées obtenus."""
+    shutil.copytree(os.path.join(DATA, "2_apres_trophee1_en_jeu"), tmp_path / "s")
+    ts = trp.PS4TrophySet(str(tmp_path / "s"))
+    assert ts.unlocked_bits() == 0b10                  # écrit par la console : trophée n°1
+    ts.unlock(2, dt.datetime(2026, 12, 12, 21, 57, 46))
+    assert ts.unlocked_bits() == 0b110                 # n°1 + n°2, PAS le platine (bit 0)
+    assert not ts.repair_bits()
