@@ -38,7 +38,8 @@ class PS4View:
 
     # ---------------------------------------------------------------- base
     def load_db(self, db_path: str):
-        c = sqlite3.connect(db_path)
+        from .db import connect_ro
+        c = connect_ro(db_path)
         try:
             row = c.execute("SELECT title FROM tbl_trophy_title WHERE trophy_title_id=?", (self.np_id,)).fetchone()
             if not row:

@@ -19,7 +19,15 @@ Elle édite les trophées d'une PS4 jailbreakée à partir d'un export **Apollo*
 - copie de la progression d'un joueur ;
 - traduction PSTHC.
 
-Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophées déjà obtenus sur la console restent intouchables. L'app génère le dossier à réimporter avec Apollo, plus la base corrigée, dans un zip.
+Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophées déjà obtenus sur la console restent intouchables. L'app génère le dossier à réimporter avec Apollo, plus la base corrigée (désactivable), dans un zip.
+
+**Protection des données :**
+- les fichiers d'origine ne sont jamais modifiés, quel que soit le dossier de sortie choisi ;
+- chaque génération crée un nouveau dossier daté, construit sous un nom temporaire puis renommé d'un coup ;
+- une erreur (droits, disque plein…) ne laisse rien derrière elle ;
+- les bases sont lues en lecture seule ;
+- une copie des originaux (`original/`) est jointe pour revenir en arrière, avec un `manifest.json` d'empreintes SHA-256, sans identifiant de compte ;
+- un `LISEZMOI.txt` donne l'import et le retour arrière.
 
 - Lancer : `Lancer Trophy Forge PS4 (Mac).command` / `(Windows).bat`, ou `python -m ps4trophy`.
 - Compiler : `pyinstaller TrophyForgePS4.spec`.

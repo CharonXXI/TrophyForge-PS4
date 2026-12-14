@@ -18,6 +18,12 @@ from .trp import PS4TrophySet, from_ts
 FIELD = {1: "unlocked_platinum_num", 2: "unlocked_gold_num", 3: "unlocked_silver_num", 4: "unlocked_bronze_num"}
 
 
+def connect_ro(db_path: str) -> sqlite3.Connection:
+    """Ouvre une base en lecture seule : la lecture ne peut jamais modifier le fichier d'origine."""
+    from pathlib import Path
+    return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
+
+
 def iso(d) -> str:
     """Format de la base : 2026-12-12T21:57:46.00Z (UTC, centièmes)."""
     return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 10000:02d}Z"
@@ -74,7 +80,7 @@ def check_counts(db_path: str) -> list[dict]:
     """Vérifie, pour chaque jeu, que les compteurs de tbl_trophy_title correspondent aux trophées
     obtenus dans tbl_trophy_flag (par type) et que la progression suit la formule aux points.
     Renvoie la liste des écarts (vide = base cohérente). Sert à valider un import ou une modification."""
-    c = sqlite3.connect(db_path)
+    c = connect_ro(db_path)
     try:
         out = []
         for tid, np_id, prog, n, *by in c.execute(

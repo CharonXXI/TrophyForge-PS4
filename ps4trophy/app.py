@@ -6,9 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import random
-import shutil
 import sys
-import zipfile
 
 from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QKeySequence, QPixmap
@@ -22,7 +20,8 @@ from ps3trophy.gui import (CoherentDialog, DateTimePickForm, load_profile_dict, 
 from ps3trophy.theme import GRADE_COL, apply_theme, row_colors
 from ps3trophy import paths as tfp
 
-from .db import check_counts, sync_db
+from .db import check_counts
+from .export import ExportError, export
 from .view import PS4View
 
 APP_NAME = "Trophy Forge PS4"
@@ -74,6 +73,10 @@ class MainPS4(QMainWindow):
         self._act(m, "Base trophy_local.db…", lambda: self.open_db(), "Ctrl+D")
         self._act(m, "Images du jeu (dossier conf)…", lambda: self.open_images(), "Ctrl+J")
         self.a_gen = self._act(m, "&Générer le dossier à importer…", lambda: self.generate_out(), "Ctrl+S")
+        self.a_withdb = QAction("Inclure la base trophy_local.db modifiée", self, checkable=True)
+        self.a_withdb.setChecked(self.settings.value("with_db", "1") == "1")
+        self.a_withdb.toggled.connect(lambda on: self.settings.setValue("with_db", "1" if on else "0"))
+        m.addAction(self.a_withdb)
         m.addSeparator()
         self.a_theme = QAction("Thème sombre", self, checkable=True)
         self.a_theme.setChecked(self.theme() == "xmb")
@@ -464,35 +467,26 @@ class MainPS4(QMainWindow):
         if not out_dir:
             return None
         self.settings.setValue("out_dir", out_dir)
-        built = ts.build()
-        if acc is not None:
-            built.set_account(acc)
-        name = os.path.basename(os.path.normpath(ts.set_dir))
-        dest = os.path.join(out_dir, name)
-        built.save(dest)
-        files = [os.path.join(dest, "TRPTITLE.DAT"), os.path.join(dest, "TRPTRANS.DAT")]
+        with_db = bool(ts.db_path) and self.a_withdb.isChecked()
+        try:
+            r = export(ts, out_dir, with_db=with_db, account=acc)
+        except ExportError as e:
+            QMessageBox.warning(self, APP_NAME, f"Génération annulée, rien n'a été écrit.\n\n{e}")
+            return None
         report = ""
-        if ts.db_path:
-            db_out = os.path.join(out_dir, "trophy_local.db")
-            if os.path.abspath(db_out) != os.path.abspath(ts.db_path):
-                shutil.copy2(ts.db_path, db_out)
-            r = sync_db(db_out, built)
-            nt = ts.write_texts(db_out)
-            bad = check_counts(db_out)
-            files.append(db_out)
-            report = (f"\nBase : {r['progression']} %, {r['obtenus']} obtenus, intégrité {r['integrite']}"
-                      + (f", {nt} texte(s) traduits" if nt else "")
+        if r["base"]:
+            b = r["base"]
+            bad = b["ecarts_autres_jeux"]
+            report = (f"\nBase : {b['progression']} %, {b['obtenus']} obtenus, intégrité {b['integrite']}"
+                      + (f", {b['textes']} texte(s) traduits" if b["textes"] else "")
                       + (f", {len(bad)} incohérence(s) ailleurs dans la base" if bad else ", compteurs OK"))
-        zpath = os.path.join(out_dir, f"{name}_import.zip")
-        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in files:
-                z.write(f, os.path.relpath(f, out_dir))
         if not quiet:
             QMessageBox.information(
-                self, APP_NAME, f"{len(plan)} trophée(s) ajouté(s), progression {built.progress()} %.{report}\n\n"
-                f"Zip : {zpath}\n\nSur la PS4 : copie le dossier {name} dans /data/apollo/<utilisateur>/, "
-                "puis Apollo → Import. Remplace aussi trophy_local.db (garde une copie de l'ancienne).")
-        return zpath
+                self, APP_NAME, f"{r['ajoutes']} trophée(s) ajouté(s), progression {r['progression']} %.{report}\n\n"
+                f"Dossier : {r['dossier']}\n" + (f"Zip : {r['zip']}\n" if r["zip"] else "")
+                + "\nTes fichiers d'origine n'ont pas été modifiés. Une copie est dans « original/ » pour "
+                "revenir en arrière. Le mode d'emploi est dans LISEZMOI.txt.")
+        return r["zip"] or r["dossier"]
 
 
 def main():
