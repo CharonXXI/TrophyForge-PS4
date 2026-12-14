@@ -1,0 +1,2 @@
+cryptography>=41
+PySide6-Addons>=6.8

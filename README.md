@@ -2,16 +2,37 @@
 
 # Trophy Forge PS4
 
-> L'app **Trophy Forge PS4** (dans le dépôt [TrophyForge](https://github.com/CharonXXI/TrophyForge)) applique ce format : export Apollo → trophées, dates cohérentes, PSTHC / PSNProfiles → dossier à réimporter.
-
-![Trophy Forge PS4](docs/img/app_editeur.png)
 
 Recherche et code pour lire et modifier les **trophées PS4** : débloquer un trophée **à la date de son choix**,
 avec la progression, les sessions et le journal cohérents, dans les fichiers déchiffrés d'un set
 (export Apollo) **et** dans la base que la console affiche.
 
-> Projet de recherche, en cours. Rien ici n'est encore un outil prêt à l'emploi : un homebrew PS4 est prévu.
+> Projet de recherche, en cours. L'application de bureau ci-dessous est expérimentale. Un homebrew PS4 est prévu.
 > Version PS3 (application Mac / Windows) : [CharonXXI/TrophyForge](https://github.com/CharonXXI/TrophyForge).
+
+## L'application Trophy Forge PS4
+
+Elle édite les trophées d'une PS4 jailbreakée à partir d'un export **Apollo** (`TRPTITLE.DAT` / `TRPTRANS.DAT`) et de la base `trophy_local.db` du profil. Elle reprend le moteur de [Trophy Forge](https://github.com/CharonXXI/TrophyForge), embarqué ici dans `ps3trophy/` :
+
+- dates cohérentes (sessions, rareté, étapes, fermeture des serveurs) ;
+- vérifications et rareté PSTHC / PSNProfiles ;
+- copie de la progression d'un joueur ;
+- traduction PSTHC.
+
+Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophées déjà obtenus sur la console restent intouchables. L'app génère le dossier à réimporter avec Apollo, plus la base corrigée, dans un zip.
+
+- Lancer : `Lancer Trophy Forge PS4 (Mac).command` / `(Windows).bat`, ou `python -m ps4trophy`.
+- Compiler : `pyinstaller TrophyForgePS4.spec`.
+
+| Éditeur | Menu Dates |
+|---|---|
+| ![Éditeur](docs/img/app/editeur.png) | ![Menu Dates](docs/img/app/menu_dates.png) |
+| **Dates cohérentes** | **Génération du dossier Apollo** |
+| ![Dates cohérentes](docs/img/app/dates_coherentes.png) | ![Génération](docs/img/app/generation.png) |
+
+![Infos en ligne PSTHC / PSNProfiles](docs/img/app/en_ligne.png)
+
+⚠ Usage hors ligne uniquement : ne synchronise jamais un set modifié avec le PSN.
 
 ## Où on en est
 
