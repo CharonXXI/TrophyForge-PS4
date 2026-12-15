@@ -110,7 +110,10 @@ def test_aucun_historique(app, two):
     w = DiagnosticWindow()
     w.pick("ref", a)
     w.analyse()
-    assert QSettings("TrophyForge", APP_NAME).allKeys() == []
+    st = QSettings("TrophyForge", APP_NAME)
+    # macOS ajoute ses clés globales (AppleLocale…) : on vérifie seulement qu'aucune trace des fichiers n'est gardée
+    stored = " ".join(f"{k}={st.value(k)}" for k in st.allKeys())
+    assert os.path.basename(a) not in stored and os.path.dirname(a) not in stored and ".db" not in stored
 
 
 def test_mode_test_auto(tmp_path, two):
