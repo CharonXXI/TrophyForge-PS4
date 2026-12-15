@@ -112,7 +112,7 @@ jobs:
         shell: bash
         run: |
           cd art
-          if [ "$RUNNER_OS" = "macOS" ]; then ditto -x -k TrophyForgeDiagnostic-*.zip .; else unzip -q TrophyForgeDiagnostic-*.zip; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then ditto -x -k TrophyForgeDiagnostic-*.zip .; else python -m zipfile -e TrophyForgeDiagnostic-*.zip . && chmod -R u+x . ; fi
           ls
       - name: Bases de test (chemin avec accent et espace)
         shell: bash
