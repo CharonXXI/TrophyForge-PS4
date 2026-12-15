@@ -94,9 +94,26 @@ def main():
         r = next((r for r in rows if name in r["fichier"]), None)
         if r:
             print(f"  {r['fichier']} [{r['arch']}] minos {r['minos']} · sdk {r['sdk']}")
+    over_any = [r for r in rows if r["minos"] and _key(r["minos"]) > _key(MACOS_MIN)]
     if "--json" in sys.argv:
-        json.dump({"policy": MACOS_MIN, "info_plist": declared, "architectures": archs,
-                   "max_minos": worst["minos"], "binaries": rows},
+        import platform
+        def _ver_of(mod):
+            try:
+                return __import__(mod).__version__
+            except Exception:
+                return None
+        build_py = os.path.join(ROOT, "ps4trophy", "_build.py")
+        commit = None
+        if os.path.isfile(build_py):
+            for line in open(build_py, encoding="utf-8"):
+                if line.startswith("BUILD_COMMIT"):
+                    commit = line.split("=", 1)[1].strip().strip('"')
+        json.dump({"policy_macos_min": MACOS_MIN, "observed_macos_min": worst["minos"],
+                   "info_plist_min": declared, "conforme": not over_any and declared == MACOS_MIN,
+                   "architectures": archs, "pyside6": _ver_of("PySide6"), "pyinstaller": _ver_of("PyInstaller"),
+                   "python": platform.python_version(), "build_machine": f"macOS {platform.mac_ver()[0]} "
+                   f"{platform.machine()}", "built_locally": os.environ.get("TF_LOCAL_BUILD") == "1",
+                   "build_commit": commit, "binaries": rows},
                   open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)
     ok = True
     if over:

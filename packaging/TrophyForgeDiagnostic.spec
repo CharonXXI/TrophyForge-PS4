@@ -17,8 +17,11 @@ if not commit:
                                 text=True).stdout.strip()
     except OSError:
         commit = ""
+if not commit and os.path.isfile(os.path.join(SPECPATH, "SOURCE_COMMIT")):  # archive des sources (sans .git)
+    commit = open(os.path.join(SPECPATH, "SOURCE_COMMIT"), encoding="utf-8").read().strip()
+note = os.environ.get("TF_BUILD_NOTE", "").replace('"', "'")
 with open(os.path.join(ROOT, "ps4trophy", "_build.py"), "w", encoding="utf-8") as f:
-    f.write(f'BUILD_COMMIT = "{commit or "local"}"\n')
+    f.write(f'BUILD_COMMIT = "{commit or "local"}"\nBUILD_NOTE = "{note}"\n')
 
 from ps4trophy.version import DIAGNOSTIC_BUNDLE_VERSION, DIAGNOSTIC_VERSION, MACOS_MIN
 NAME = "TrophyForgePS4-Diagnostic"

@@ -1,0 +1,40 @@
+TROPHY FORGE PS4 — DIAGNOSTIC  ·  version __VERSION__
+Distribution EXPÉRIMENTALE PRIVÉE — ne pas republier.
+
+CE QUE C'EST
+  Une application en LECTURE SEULE qui analyse une base trophy_local.db de PS4, ou compare deux bases
+  (par exemple avant / après une manipulation), et produit des rapports :
+    - anonymisé (partageable),
+    - statistiques seules (encore plus restreint),
+    - privé (identifiants de jeux, titres, dates : à garder pour soi).
+  Elle signale notamment les trophées obtenus qui ont disparu, les renumérotations internes, les
+  incohérences de compteurs et l'intégrité SQLite.
+
+CONFIGURATION
+  - macOS 12.0 ou plus récent (voir macos-compat.json pour le relevé exact de cette compilation).
+  - Mac Apple Silicon (M1 et suivants) UNIQUEMENT. Pas de version Intel.
+  - Validé humainement sur : MacBook Pro M1, macOS 26.6. Les versions 12 à 14 sont déclarées, non testées.
+
+PREMIER LANCEMENT
+  L'application n'est PAS signée par Apple : clic droit sur l'application → Ouvrir → Ouvrir.
+  (Ou Réglages Système → Confidentialité et sécurité → « Ouvrir quand même ».)
+
+VÉRIFIER L'ARCHIVE
+  shasum -a 256 TrophyForgeDiagnostic-__VERSION__-macos-arm64.zip
+  Le résultat doit être identique à la ligne correspondante de SHA256SUMS.txt.
+
+LIMITES — À LIRE
+  - Outil EXPÉRIMENTAL. Il CONSTATE des différences ; il n'en explique pas la cause.
+  - Ce n'est PAS un outil de réparation ni de restauration : il ne modifie aucun fichier et n'écrit
+    rien sur la console. Il ne remplace ni une sauvegarde, ni la PS4 elle-même.
+  - « Aucune incohérence détectée » veut dire : parmi les contrôles effectués, pas « base garantie saine ».
+  - Une base copiée pendant qu'elle était utilisée peut être incomplète.
+  - Aucune connexion réseau, aucune télémétrie, aucun historique des fichiers ouverts.
+
+FICHIERS DE CE PAQUET
+  TrophyForgeDiagnostic-__VERSION__-macos-arm64.zip   l'application
+  SHA256SUMS.txt      empreintes (archive et dossier de l'application)
+  macos-compat.json   relevé de compatibilité macOS de CETTE compilation
+  TAILLES.txt         tailles
+  CHANGELOG.md        historique des versions
+  LICENSE             licence MIT

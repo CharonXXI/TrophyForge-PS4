@@ -9,7 +9,7 @@
 - BUILD_COMMIT         : injecté à la compilation (fichier _build.py généré, non versionné), sinon « sources ».
 """
 PROJECT_VERSION = "1.0-dev"
-DIAGNOSTIC_VERSION = "1.0.0-alpha.1"
+DIAGNOSTIC_VERSION = "1.0.0-alpha.2"
 DIAGNOSTIC_BUNDLE_VERSION = "1.0.0"  # métadonnée numérique Apple (CFBundleShortVersionString)
 REPORT_FORMAT_VERSION = 3
 MACOS_MIN = "12.0"
@@ -18,10 +18,14 @@ try:
     from ._build import BUILD_COMMIT  # type: ignore
 except ImportError:
     BUILD_COMMIT = "sources"
+try:  # note de compilation : vide pour une build conforme, sinon l'avertissement à afficher
+    from ._build import BUILD_NOTE  # type: ignore
+except ImportError:
+    BUILD_NOTE = ""
 
 
 def provenance() -> dict:
     """Bloc d'identification ajouté à chaque rapport (aucune donnée personnelle)."""
     return {"application": "TrophyForge Diagnostic", "application_version": DIAGNOSTIC_VERSION,
             "project_version": PROJECT_VERSION, "format_version": REPORT_FORMAT_VERSION,
-            "build_commit": BUILD_COMMIT}
+            "build_commit": BUILD_COMMIT, **({"build_note": BUILD_NOTE} if BUILD_NOTE else {})}

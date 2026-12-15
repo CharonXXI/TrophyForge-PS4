@@ -151,7 +151,7 @@ jobs:
         with: { path: art, pattern: "build-*", merge-multiple: true }
       - name: SHA256SUMS
         run: |
-          mkdir out && cp art/TrophyForgeDiagnostic-*.zip art/macos-compat.json out/ && cp CHANGELOG.md LICENSE out/
+          mkdir out && cp art/TrophyForgeDiagnostic-*.zip art/macos-compat.json out/ && cp CHANGELOG.md LICENSE out/ && V=$(python3 -c "import sys; sys.path.insert(0,'.'); from ps4trophy.version import DIAGNOSTIC_VERSION as v; print(v)") && sed "s/__VERSION__/$V/g" packaging/LISEZMOI-diagnostic.txt > out/LISEZMOI.txt
           cat art/taille-*.txt > out/TAILLES.txt
           cd out && sha256sum TrophyForgeDiagnostic-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt TAILLES.txt
       - uses: actions/upload-artifact@v4

@@ -24,7 +24,7 @@ from ps3trophy.theme import GRADE_COL, apply_theme  # thème XMB commun à Troph
 
 from . import diagnostics as D
 from .db import connect_ro
-from .version import BUILD_COMMIT, DIAGNOSTIC_VERSION, MACOS_MIN, PROJECT_VERSION, REPORT_FORMAT_VERSION
+from .version import BUILD_COMMIT, BUILD_NOTE, DIAGNOSTIC_VERSION, MACOS_MIN, PROJECT_VERSION, REPORT_FORMAT_VERSION
 
 APP_NAME = "TrophyForge PS4 Diagnostic"
 DIAG_VERSION = DIAGNOSTIC_VERSION
@@ -143,7 +143,7 @@ class BaseCard(QFrame):
 class DiagnosticWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME} {DIAG_VERSION}")
+        self.setWindowTitle(f"{APP_NAME} {DIAG_VERSION}" + (f" — ⚠ {BUILD_NOTE}" if BUILD_NOTE else ""))
         scr = QGuiApplication.primaryScreen()
         av = scr.availableGeometry() if scr else None
         self.resize(min(1200, int(av.width() * 0.8)) if av else 1100, min(1000, int(av.height() * 0.9)) if av else 900)
@@ -562,7 +562,7 @@ class DiagnosticWindow(QMainWindow):
     def about(self):
         QMessageBox.about(self, APP_NAME, f"{APP_NAME}\nVersion {DIAG_VERSION}\nProjet {PROJECT_VERSION} · format de "
                           f"rapport {REPORT_FORMAT_VERSION} · compilation {BUILD_COMMIT}\nmacOS minimal visé : "
-                          f"{MACOS_MIN}\n\nLecture seule : aucune modification de fichier, aucune connexion réseau, "
+                          f"{MACOS_MIN}" + (f"\n\n⚠ {BUILD_NOTE}" if BUILD_NOTE else "") + "\n\nLecture seule : aucune modification de fichier, aucune connexion réseau, "
                           "aucune télémétrie, aucun historique des fichiers ouverts.\n\nLicence MIT.")
 
 

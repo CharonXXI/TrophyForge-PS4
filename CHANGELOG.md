@@ -1,5 +1,16 @@
 # Changelog — TrophyForge PS4 Diagnostic
 
+## 1.0.0-alpha.2 — première distribution expérimentale privée (macOS arm64)
+
+- Validation humaine : MacBook Pro M1, macOS 26.6 (comparaison B → C conforme).
+- Design Trophy Forge (thème XMB), disposition compacte, synthèse et onglets redimensionnables,
+  message d'accueil, « Export privé » grisé quand il est désactivé.
+- Compilation locale sur Mac (`packaging/macos/Compiler le Diagnostic (Mac).command`) : environnement
+  virtuel isolé dans un dossier temporaire, Python 3.13 → 3.10 préféré (versions épinglées), paquet complet
+  (zip, SHA256SUMS, macos-compat.json, LISEZMOI). Une build avec Python 3.14 est marquée NON CONFORME
+  (nom de l'app, Info.plist, titre de la fenêtre, À propos).
+- `macos-compat.json` détaillé (politique, minimum observé, conformité, versions, machine de compilation).
+
 ## 1.0.0-alpha.1 (en préparation, non publiée)
 
 Application autonome en lecture seule : analyse d'une base `trophy_local.db`, comparaison de deux bases,
