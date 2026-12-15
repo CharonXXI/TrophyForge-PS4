@@ -42,19 +42,51 @@ Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophé
 
 ⚠ Usage hors ligne uniquement : ne synchronise jamais un set modifié avec le PSN.
 
-## Où on en est
+## Où on en est : niveau de confiance
 
-| | |
-|---|---|
-| ✅ | Format de `TRPTITLE.DAT` / `TRPTRANS.DAT` décodé |
-| ✅ | Déblocage avec date choisie, **reproduit à l'octet près** ce qu'écrit la console |
-| ✅ | Fichiers modifiés importés avec Apollo : **acceptés par la PS4** (ré-export identique) |
-| ✅ | Mise à jour de `trophy_local.db` (ce que la console affiche) |
-| ✅ | **Affichage validé sur console** : trophée visible avec la date choisie, progression 11 % (14/12/2026) |
-| ✅ | Compteur platine à 1 expliqué et corrigé (bitset des trophées obtenus) : **validé sur console**, 0 platine · 1 or · 1 argent · 11 % |
-| ⏳ | Erreur NP-35645-3 sur tous les jeux, apparue après les tests : piste = trophy_local.db modifiée (test : laisser la console la reconstruire) |
-| ⏳ | 4 octets du journal encore inconnus |
-| 🔜 | Homebrew PS4 (C/C++, OpenOrbis) |
+« Validation » dit comment c'est établi, « Échantillon » sur combien de cas. Tout vient d'**une seule console et d'un seul profil**.
+
+| Élément | Validation | Échantillon | Généralisation |
+|---|---|---|---|
+| Format `TRPTITLE.DAT` / `TRPTRANS.DAT` (dates, compteurs, journal) | Reproduit à l'octet près | 1 jeu, 3 états successifs | À élargir |
+| Fichiers modifiés acceptés à l'import Apollo | Vérifié sur console (ré-export identique) | 1 jeu | À élargir |
+| Octet 0x600+0x60 / 0x700+0x20 = bitset des trophées obtenus | Vérifié sur console (platine fantôme corrigé : 0 · 1 · 1 · 0, 11 %) | 1 jeu | Limitée |
+| Affichage d'un trophée avec la date choisie | Vérifié sur console | 1 jeu | Limitée |
+| Formule de progression (or 90, argent 30, bronze 15, platine 0, DLC compris, arrondi bas) | Vérifiée dans une base reconstruite par la console | 40 jeux, dont 11 avec DLC et 2 sans platine | À élargir |
+| Identifiant de compte (8 octets) dans les deux fichiers du set | Observé | 1 profil | Non établie |
+| La console peut recréer `trophy_local.db` à partir des sets | Fortement étayé par la comparaison avant/après (identifiants renumérotés, fichier recompacté) | 1 événement | Déclencheur inconnu |
+| **Perte de trophées lors de cette recréation** | Observée (3 trophées obtenus → non obtenus, sur 2 jeux jamais touchés par l'outil) | 1 événement | Cause non démontrée |
+| `TROPHY.TRP` : images PNG en clair, textes `.ESFM` chiffrés | Vérifié | 1 jeu | À élargir |
+| Erreur NP-35645-3 (tous les jeux) | Observée | 1 console | Cause inconnue, signification officielle inconnue |
+| 4 octets du journal (+60) | Inconnus (octets aléatoires acceptés à l'import) | 1 échantillon réel | Non établie |
+| Champ `revision` (sha1) de la base | Inconnu : ne correspond à aucun SHA-1 de fichier, bloc ou entrée testé | 1 profil | Non établie |
+| Compilation autonome (PyInstaller) | Non testée | 0 | Non établie |
+| Homebrew PS4 | Prévu | — | — |
+
+### Hypothèses abandonnées
+
+À ne pas réintroduire sans nouvelle observation.
+
+- *Les 8 octets du bloc 2 sont un hash.* Faux : c'est l'identifiant du compte.
+- *L'octet 0x600+0x60 est une progression.* Faux : c'est un bitset des trophées obtenus. Il causait le platine fantôme.
+- *La base contient des tables comme `ACCOUNT_INFO_tbl`.* Ce schéma, proposé par une autre IA, n'existe pas dans la base réelle.
+- *NP-35645-3 est sans lien avec nos fichiers.* Conclusion retirée : témoignage contraire de l'utilisateur, cause non établie.
+- *`schema_version` qui diminue prouve une reconstruction.* Ce n'est qu'un indice parmi d'autres, pas un compteur de reconstructions.
+
+## Diagnostic (lecture seule)
+
+Menu **Diagnostic** de l'app, ou en ligne de commande :
+
+```text
+python -m ps4trophy.diagnostics avant.db apres.db            # comparaison, rapport anonymisé
+python -m ps4trophy.diagnostics base.db                      # une seule base
+python -m ps4trophy.diagnostics avant.db apres.db --prive    # rapport complet, à garder pour soi
+options : --json, -o fichier
+```
+
+- **Lecture seule :** les bases sont ouvertes avec `mode=ro` et rien n'est réparé. Les tests vérifient qu'empreinte et date de modification restent identiques.
+- **Appariement :** les jeux sont appariés par leur NPWR, les trophées par (NPWR, numéro). On n'utilise jamais les identifiants internes que la console renumérote. Le diagnostic distingue ainsi une renumérotation d'une vraie perte.
+- **Rapport anonymisé :** il est construit par **liste blanche** et ne contient que des compteurs, des résultats de contrôles et des numéros de trophées rattachés à des alias (« jeu 1 »…). Il ne contient aucun NPWR, titre, date, chemin, identifiant de compte ni empreinte de fichier.
 
 ## Contenu
 

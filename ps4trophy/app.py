@@ -104,6 +104,10 @@ class MainPS4(QMainWindow):
                   lambda: self.online_info("psnprofiles"))
         self._act(self.m_online, "Traduire en français (PSTHC)…", lambda: self.online_info("psthc"))
 
+        md = mb.addMenu("Dia&gnostic")
+        self._act(md, "Analyser une base (lecture seule)…", self.diag_one)
+        self._act(md, "Comparer deux bases (avant → après)…", self.diag_two)
+
         self.m_adv = mb.addMenu("&Avancé")
         self._act(self.m_adv, "Vérifier la base (compteurs)…", self.check_db)
         self._act(self.m_adv, "Infos du set…", self.show_info)
@@ -447,6 +451,40 @@ class MainPS4(QMainWindow):
         self.ts.new_account = v
         QMessageBox.information(self, APP_NAME, "Le compte sera changé à la génération.")
 
+    # ------------------------------------------------------------ diagnostic
+    def _pick_db(self, title):
+        return QFileDialog.getOpenFileName(self, title, self.settings.value("diag_dir", ""),
+                                           "Base SQLite (*.db);;Tous les fichiers (*)")[0]
+
+    def _show_report(self, private: dict):
+        from .diagnostics import anonymize_report
+        ReportDialog(self, private, anonymize_report(private)).exec()
+
+    def diag_one(self):
+        from .diagnostics import inspect_database
+        p = self._pick_db("Base à analyser (elle ne sera pas modifiée)")
+        if not p:
+            return
+        self.settings.setValue("diag_dir", os.path.dirname(p))
+        try:
+            self._show_report(inspect_database(p))
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Analyse impossible : {e}\n\nAucun fichier n'a été modifié.")
+
+    def diag_two(self):
+        from .diagnostics import compare_databases
+        a = self._pick_db("Base AVANT (état de référence)")
+        if not a:
+            return
+        self.settings.setValue("diag_dir", os.path.dirname(a))
+        b = self._pick_db("Base APRÈS (état à comparer)")
+        if not b:
+            return
+        try:
+            self._show_report(compare_databases(a, b))
+        except Exception as e:
+            QMessageBox.warning(self, APP_NAME, f"Comparaison impossible : {e}\n\nAucun fichier n'a été modifié.")
+
     # ------------------------------------------------------------ génération
     def generate_out(self, out_dir: str | None = None, quiet: bool = False) -> str | None:
         ts = self.ts
@@ -487,6 +525,51 @@ class MainPS4(QMainWindow):
                 + "\nTes fichiers d'origine n'ont pas été modifiés. Une copie est dans « original/ » pour "
                 "revenir en arrière. Le mode d'emploi est dans LISEZMOI.txt.")
         return r["zip"] or r["dossier"]
+
+
+class ReportDialog(QDialog):
+    """Affiche le rapport anonymisé ; deux exports distincts (partageable par défaut, privé)."""
+
+    def __init__(self, parent, private: dict, public: dict):
+        from PySide6.QtGui import QFont
+        from PySide6.QtWidgets import QPlainTextEdit, QPushButton
+        from .diagnostics import render_text
+        super().__init__(parent)
+        self.setWindowTitle("Diagnostic (lecture seule)")
+        self.resize(720, 640)
+        self.private, self.public = private, public
+        v = QVBoxLayout(self)
+        t = QPlainTextEdit(render_text(public))
+        t.setReadOnly(True)
+        t.setFont(QFont("Menlo" if sys.platform == "darwin" else "Consolas", 11))
+        v.addWidget(t)
+        h = QHBoxLayout()
+        b1 = QPushButton("Exporter le rapport anonymisé (partageable)…")
+        b2 = QPushButton("Exporter le rapport complet privé…")
+        b3 = QPushButton("Fermer")
+        b1.setDefault(True)
+        b1.clicked.connect(lambda: self._export(self.public, "rapport_anonymise"))
+        b2.clicked.connect(lambda: self._export(self.private, "rapport_PRIVE"))
+        b3.clicked.connect(self.accept)
+        for b in (b1, b2):
+            h.addWidget(b)
+        h.addStretch()
+        h.addWidget(b3)
+        v.addLayout(h)
+
+    def _export(self, rep, base):
+        from .diagnostics import export_report
+        p, _ = QFileDialog.getSaveFileName(self, "Enregistrer le rapport", f"{base}.txt", "Texte (*.txt);;JSON (*.json)")
+        if not p:
+            return
+        if os.path.exists(p):  # la boîte a déjà demandé confirmation : on écrit à côté plutôt que d'écraser
+            root, ext = os.path.splitext(p)
+            p = f"{root}_{dt.datetime.now():%Y%m%d_%H%M%S}{ext}"
+        try:
+            export_report(rep, p)
+            QMessageBox.information(self, APP_NAME, f"Rapport enregistré :\n{p}")
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Enregistrement impossible : {e}")
 
 
 def main():
