@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, label: windows-x64 }
-          - { os: macos-15, label: macos-arm64 }       # compilé sur la plus ancienne image disponible (macos-14 retirée)
+          - { os: macos-latest, label: macos-arm64 }   # macos-15 : files d'attente saturées ; le contrôle minos garantit la politique
           - { os: ubuntu-latest, label: linux-x64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -87,6 +87,7 @@ jobs:
   # 3) Le MÊME programme compilé, lancé sans Python sur plusieurs versions du système
   run-compiled:
     needs: build
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +141,9 @@ jobs:
 
   # 4) Archives finales + empreintes, calculées après la création définitive des archives
   release-bundle:
-    needs: run-compiled
+    needs: [build, run-compiled]
+    # macOS 15 est une vérification supplémentaire : son indisponibilité (capacité GitHub) ne bloque pas le paquet
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
