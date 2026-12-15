@@ -16,7 +16,7 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -54,7 +54,12 @@ QTableCornerButton::section { background: #0f1f40; border: 0; }
 QPlainTextEdit { background: rgba(6,14,32,0.72); border: 0; }
 QPushButton#danger { background: #3a1e2c; border-color: #7a3550; }
 QPushButton#danger:hover { background: #4d2639; }
+QPushButton#danger:disabled { background: #20202c; border-color: #3a3a4a; color: #6b6b7b; }
+QSplitter::handle { background: transparent; height: 6px; }
 """
+NO_FILE = "Aucun fichier sélectionné"
+WELCOME = ("Choisis une base A (et une base B pour comparer), par « Parcourir… » ou en les glissant dans la "
+           "fenêtre, puis clique sur « Comparer ».")
 STALE_MSG = "Les fichiers sélectionnés ont changé. Relancez l'analyse pour obtenir des résultats actualisés."
 ALERT_TEXT = {
     "DATA_LOSS_DETECTED": "Des trophées obtenus dans la base de référence ne le sont plus, ou n'existent plus.",
@@ -101,13 +106,13 @@ class BaseCard(QFrame):
         super().__init__()
         self.setObjectName("card")
         g = QGridLayout(self)
-        g.setContentsMargins(14, 10, 14, 10)
+        g.setContentsMargins(14, 8, 14, 10)
         self.title = QLabel(title)
         self.title.setObjectName("cardtitle")
         self.name = QLineEdit()
         self.name.setReadOnly(True)
         self.name.setPlaceholderText("Sélectionner un fichier .db (ou le glisser ici)")
-        self.facts = QLabel("—")
+        self.facts = QLabel(NO_FILE)
         self.facts.setObjectName("facts")
         self.alias = QLineEdit()
         self.alias.setPlaceholderText(default_alias)
@@ -119,13 +124,16 @@ class BaseCard(QFrame):
         x.setToolTip("Retirer ce fichier")
         x.setFixedWidth(36)
         x.clicked.connect(on_clear)
-        g.addWidget(self.title, 0, 0, 1, 3)
+        g.setVerticalSpacing(6)
+        g.addWidget(self.title, 0, 0)
+        g.addWidget(self.facts, 0, 1, 1, 5, Qt.AlignRight)
         g.addWidget(self.name, 1, 0)
         g.addWidget(b, 1, 1)
         g.addWidget(x, 1, 2)
-        g.addWidget(self.facts, 2, 0, 1, 3)
-        g.addWidget(QLabel("Alias :"), 3, 0, 1, 1, Qt.AlignRight)
-        g.addWidget(self.alias, 3, 1, 1, 2)
+        g.addWidget(QLabel("Alias :"), 1, 3)
+        self.alias.setFixedWidth(150)
+        g.addWidget(self.alias, 1, 4)
+        g.setColumnStretch(0, 1)
         self.default_alias = default_alias
 
     def label(self) -> str:
@@ -136,7 +144,9 @@ class DiagnosticWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} {DIAG_VERSION}")
-        self.resize(980, 860)
+        scr = QGuiApplication.primaryScreen()
+        av = scr.availableGeometry() if scr else None
+        self.resize(min(1200, int(av.width() * 0.8)) if av else 1100, min(1000, int(av.height() * 0.9)) if av else 900)
         self.paths: dict[str, str | None] = {"ref": None, "cmp": None}
         self.private: dict | None = None
         self.public: dict | None = None
@@ -145,7 +155,7 @@ class DiagnosticWindow(QMainWindow):
         self._menu()
         self._body()
         self.setAcceptDrops(True)
-        self.invalidate_results(message=None)
+        self.invalidate_results(message=WELCOME)
 
     # ------------------------------------------------------------ interface
     def _menu(self):
@@ -202,37 +212,28 @@ class DiagnosticWindow(QMainWindow):
         self.card_cmp = BaseCard("BASE B — COMPARAISON", "Après", lambda: self.pick("cmp"),
                                  lambda: self.clear("cmp"), self._update_direction)
         v.addWidget(self.card_ref)
-        mid = QHBoxLayout()
-        mid.addStretch()
-        self.b_swap = QPushButton("⇅ Inverser")
-        self.b_swap.clicked.connect(self.swap)
-        mid.addWidget(self.b_swap)
-        mid.addStretch()
-        v.addLayout(mid)
         v.addWidget(self.card_cmp)
         self.direction = QLabel()
         self.direction.setObjectName("direction")
         self.direction.setWordWrap(True)
-        v.addWidget(self.direction)
-
         hb = QHBoxLayout()
+        self.b_swap = QPushButton("⇅ Inverser")
+        self.b_swap.setToolTip("Échanger la base A et la base B (Ctrl+I)")
+        self.b_swap.clicked.connect(self.swap)
         self.b_one = QPushButton("Analyser la base A")
         self.b_two = QPushButton("Comparer A → B")
         self.b_one.clicked.connect(self.analyse)
         self.b_two.clicked.connect(self.compare)
         self.b_two.setDefault(True)
+        hb.addWidget(self.b_swap)
+        hb.addWidget(self.direction, 1)
         hb.addWidget(self.b_one)
         hb.addWidget(self.b_two)
-        hb.addStretch()
         v.addLayout(hb)
 
         self.summary = QListWidget()
-        self.summary.setMaximumHeight(170)
+        self.summary.setMinimumHeight(70)
         self.summary.setSelectionMode(QAbstractItemView.NoSelection)
-        res = QLabel("RÉSULTATS")
-        res.setObjectName("section")
-        v.addWidget(res)
-        v.addWidget(self.summary)
 
         self.tabs = QTabWidget()
         self.t_text = QPlainTextEdit()
@@ -248,7 +249,17 @@ class DiagnosticWindow(QMainWindow):
         for t, name in ((self.t_text, "Résumé"), (self.t_diff, "Différences"), (self.t_fields, "Champs"),
                         (self.t_sql, "SQLite"), (self.t_alerts, "Alertes")):
             self.tabs.addTab(t, name)
-        v.addWidget(self.tabs, 1)
+        res = QLabel("RÉSULTATS")
+        res.setObjectName("section")
+        v.addWidget(res)
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(self.summary)
+        split.addWidget(self.tabs)
+        split.setChildrenCollapsible(False)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 3)
+        split.setSizes([190, 520])
+        v.addWidget(split, 1)
 
         he = QHBoxLayout()
         self.b_anon = QPushButton("Export anonymisé…")
@@ -375,7 +386,7 @@ class DiagnosticWindow(QMainWindow):
         c, p = self._card(key), self.paths[key]
         c.name.setText(os.path.basename(p) if p else "")
         c.name.setToolTip(p or "")
-        c.facts.setText(quick_facts(p) if p else "—")
+        c.facts.setText(quick_facts(p) if p else NO_FILE)
 
     def _update_direction(self, *_):
         a, b = self.paths["ref"], self.paths["cmp"]
