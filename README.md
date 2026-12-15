@@ -93,6 +93,9 @@ Une application séparée, **en lecture seule**, qui analyse une base `trophy_lo
 
 - Lancer depuis les sources : `python TrophyForgeDiagnostic.py`.
 - Compiler : `pyinstaller packaging/TrophyForgeDiagnostic.spec --noconfirm` (mode dossier).
+- **Compiler sur son Mac** : `packaging/macos/Compiler le Diagnostic (Mac).command`, à placer à côté de `sources_diagnostic.zip` (archive du dépôt). Le script travaille dans un dossier temporaire.
+  - **Python 3.10 à 3.13** : il utilise PySide6 6.9.3, la version épinglée du projet, et produit une app **conforme** (macOS 12 minimum).
+  - **Python 3.14 seulement** : PySide6 6.9.3 ne le prend pas en charge, donc le script installe une version récente de PySide6. L'app produite est une **build locale non conforme**. Elle exige une version plus récente de macOS : le script l'affiche, l'inscrit dans le nom de l'app et dans son `Info.plist`, et la re-signe. Elle fonctionne sur le Mac qui l'a compilée, mais **ne doit pas être distribuée**. Pour une build distribuable, il faut installer Python 3.13 depuis python.org.
 - Versions compilées Windows, macOS et Linux : générées par GitHub Actions (onglet *Actions*, workflow « Diagnostic »). Ce workflow exécute la suite de tests complète sur chaque système, compile l'application, puis lance le programme compilé (mode `--test-auto`) sur des bases de test rangées dans un dossier dont le nom contient un accent et un espace.
 - Exports possibles :
   - **anonymisé** (par défaut, partageable) ;

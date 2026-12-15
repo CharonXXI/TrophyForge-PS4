@@ -18,6 +18,9 @@ rapports anonymisé / statistiques seules / privé. Format de rapport 3.
 - Versions centralisées (`ps4trophy/version.py`) et identifiant de compilation dans les rapports.
 - Archives nommées avec version et architecture, `SHA256SUMS.txt`.
 
+### Compilation locale (macOS)
+- Script `packaging/macos/Compiler le Diagnostic (Mac).command`. Avec Python 3.14, PySide6 6.9.3 est indisponible : la build locale utilise une version récente de PySide6, est marquée non conforme et indique son macOS minimal réel (nom de l'app, Info.plist).
+
 ### Limites connues
 - macOS : Apple Silicon (arm64) uniquement. Applications non signées (Apple, Microsoft).
 - Aucune réparation : le Diagnostic constate, il n'explique pas les causes.
