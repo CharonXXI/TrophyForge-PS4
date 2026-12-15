@@ -73,10 +73,7 @@ class MainPS4(QMainWindow):
         self._act(m, "Base trophy_local.db…", lambda: self.open_db(), "Ctrl+D")
         self._act(m, "Images du jeu (dossier conf)…", lambda: self.open_images(), "Ctrl+J")
         self.a_gen = self._act(m, "&Générer le dossier à importer…", lambda: self.generate_out(), "Ctrl+S")
-        self.a_withdb = QAction("Inclure la base trophy_local.db modifiée", self, checkable=True)
-        self.a_withdb.setChecked(self.settings.value("with_db", "1") == "1")
-        self.a_withdb.toggled.connect(lambda on: self.settings.setValue("with_db", "1" if on else "0"))
-        m.addAction(self.a_withdb)
+
         m.addSeparator()
         self.a_theme = QAction("Thème sombre", self, checkable=True)
         self.a_theme.setChecked(self.theme() == "xmb")
@@ -109,6 +106,11 @@ class MainPS4(QMainWindow):
         self._act(md, "Comparer deux bases (avant → après)…", self.diag_two)
 
         self.m_adv = mb.addMenu("&Avancé")
+        self.a_withdb = QAction("Expérimental : inclure la base trophy_local.db modifiée", self, checkable=True)
+        self.a_withdb.setChecked(self.settings.value("with_db_exp", "0") == "1")  # décochée par défaut
+        self.a_withdb.toggled.connect(self._toggle_withdb)
+        self.m_adv.addAction(self.a_withdb)
+        self.m_adv.addSeparator()
         self._act(self.m_adv, "Vérifier la base (compteurs)…", self.check_db)
         self._act(self.m_adv, "Infos du set…", self.show_info)
         self._act(self.m_adv, "Passer le set sur un autre compte…", self.change_account)
@@ -451,6 +453,19 @@ class MainPS4(QMainWindow):
         self.ts.new_account = v
         QMessageBox.information(self, APP_NAME, "Le compte sera changé à la génération.")
 
+    def _toggle_withdb(self, on):
+        if on and QMessageBox.warning(
+                self, APP_NAME, "Option expérimentale.\n\nRemplacer trophy_local.db sur la console a déjà été suivi "
+                "d'une reconstruction de la base par la console, pendant laquelle 3 trophées d'autres jeux ont "
+                "disparu. La cause n'est pas établie et la restauration complète n'a pas été validée.\n\n"
+                "Inclure quand même la base modifiée dans les prochaines archives ?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.a_withdb.blockSignals(True)
+            self.a_withdb.setChecked(False)
+            self.a_withdb.blockSignals(False)
+            on = False
+        self.settings.setValue("with_db_exp", "1" if on else "0")
+
     # ------------------------------------------------------------ diagnostic
     def _pick_db(self, title):
         return QFileDialog.getOpenFileName(self, title, self.settings.value("diag_dir", ""),
@@ -515,15 +530,23 @@ class MainPS4(QMainWindow):
         if r["base"]:
             b = r["base"]
             bad = b["ecarts_autres_jeux"]
-            report = (f"\nBase : {b['progression']} %, {b['obtenus']} obtenus, intégrité {b['integrite']}"
-                      + (f", {b['textes']} texte(s) traduits" if b["textes"] else "")
+            report = (f"\nBase modifiée (expérimental) : {b['progression']} %, {b['obtenus']} obtenus, "
+                      f"intégrité {b['integrite']}" + (f", {b['textes']} texte(s) traduits" if b["textes"] else "")
                       + (f", {len(bad)} incohérence(s) ailleurs dans la base" if bad else ", compteurs OK"))
+        else:
+            report = "\nBase modifiée : non incluse (option expérimentale désactivée)."
+        head = (f"{r['ajoutes']} trophée(s) ajouté(s), progression {r['progression']} %.{report}\n\n"
+                f"Dossier : {r['dossier']}\n")
+        tail = ("\nCette archive est PRIVÉE (données personnelles) : ne la publie pas et ne l'envoie à personne. "
+                "Pour demander de l'aide, utilise le rapport anonymisé (menu Diagnostic).\n\n"
+                "Tes fichiers d'origine n'ont pas été modifiés ; une copie est dans « sauvegarde/ ». "
+                "Mode d'emploi : LISEZMOI.txt.")
         if not quiet:
-            QMessageBox.information(
-                self, APP_NAME, f"{r['ajoutes']} trophée(s) ajouté(s), progression {r['progression']} %.{report}\n\n"
-                f"Dossier : {r['dossier']}\n" + (f"Zip : {r['zip']}\n" if r["zip"] else "")
-                + "\nTes fichiers d'origine n'ont pas été modifiés. Une copie est dans « original/ » pour "
-                "revenir en arrière. Le mode d'emploi est dans LISEZMOI.txt.")
+            if r["statut"] == "ok":
+                QMessageBox.information(self, APP_NAME, "Génération réussie.\n\n" + head + f"Zip : {r['zip']}\n" + tail)
+            else:
+                QMessageBox.warning(self, APP_NAME, "Réussite PARTIELLE : le dossier est complet et utilisable, "
+                                    f"mais le zip n'a pas pu être créé ({r['zip_erreur']}).\n\n" + head + tail)
         return r["zip"] or r["dossier"]
 
 
