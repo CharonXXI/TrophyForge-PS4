@@ -120,3 +120,98 @@ def test_export_refuse_ecrasement(bases, tmp_path):
     j = str(tmp_path / "rapport.json")
     export_report(rep, j)
     assert json.load(open(j))["anonymized"] is True
+
+
+# ---------------------------------------------------------------- lot D
+def _variant(src, dst, sql):
+    shutil.copy(src, dst)
+    c = sqlite3.connect(dst)
+    for q in sql:
+        c.execute(q)
+    c.commit()
+    c.execute("VACUUM")
+    c.close()
+    return dst
+
+
+def test_identite(bases):
+    a, _ = bases
+    r = compare_databases(a, a)
+    for k in ("trophees_perdus", "trophees_gagnes", "dates_modifiees", "attributs_modifies", "trophees_ajoutes",
+              "trophees_retires", "jeux_renumerotes", "jeux_changements_tous", "revision_modifiee"):
+        assert r[k] == [], k
+    assert r["champs_jeux_modifies"] == {} and r["alertes"] == []
+    assert all(v[0] == v[1] for v in r["pragmas"].values())
+
+
+def test_identite_conserve_les_incoherences(bases, tmp_path):
+    a, _ = bases
+    bad = _variant(a, str(tmp_path / "incoherente.db"), ["UPDATE tbl_trophy_title SET progress = progress + 7"])
+    r = compare_databases(bad, bad)
+    assert r["incoherences"]["persistantes"] == ["NPWR13087_00"] and r["trophees_perdus"] == []
+    assert "DATA_LOSS_DETECTED" not in r["alertes"] and "COUNTERS_INCONSISTENT" in r["alertes"]
+
+
+def test_symetrie(bases, tmp_path):
+    a, _ = bases
+    b = _variant(a, str(tmp_path / "b.db"), [
+        "UPDATE tbl_trophy_flag SET unlocked=0 WHERE trophyid=1",                       # perte
+        "UPDATE tbl_trophy_flag SET unlocked=1, time_unlocked='2026-01-01T00:00:00.00Z' WHERE trophyid=5",  # gain
+        "UPDATE tbl_trophy_title SET id = id + 50", "UPDATE tbl_trophy_flag SET title_id = title_id + 50"])
+    ab, ba = compare_databases(a, b), compare_databases(b, a)
+    assert ab["trophees_perdus"] == ba["trophees_gagnes"] == [("NPWR13087_00", 1)]
+    assert ab["trophees_gagnes"] == ba["trophees_perdus"] == [("NPWR13087_00", 5)]
+    assert len(ab["jeux_renumerotes"]) == len(ba["jeux_renumerotes"]) == 1
+
+
+def test_ligne_de_trophee_obtenu_supprimee(bases, tmp_path):
+    a, _ = bases
+    b = _variant(a, str(tmp_path / "b.db"), ["DELETE FROM tbl_trophy_flag WHERE trophyid=1"])  # trophée 1 obtenu
+    r = compare_databases(a, b)
+    assert r["trophees_retires_obtenus"] == [("NPWR13087_00", 1)] and r["trophees_perdus"] == []
+    assert "DATA_LOSS_DETECTED" in r["alertes"]
+    c = _variant(a, str(tmp_path / "c.db"), ["DELETE FROM tbl_trophy_flag WHERE trophyid=9"])  # non obtenu
+    r2 = compare_databases(a, c)
+    assert r2["trophees_retires"] == [("NPWR13087_00", 9)] and "DATA_LOSS_DETECTED" not in r2["alertes"]
+
+
+def test_jeu_disparu(bases, tmp_path):
+    a, _ = bases
+    b = _variant(a, str(tmp_path / "b.db"), ["DELETE FROM tbl_trophy_flag", "DELETE FROM tbl_trophy_title"])
+    r = compare_databases(a, b)
+    n = sqlite3.connect(a).execute("SELECT COUNT(*) FROM tbl_trophy_flag WHERE unlocked=1").fetchone()[0]
+    assert r["jeux_retires"] == ["NPWR13087_00"] and len(r["trophees_retires_obtenus"]) == n >= 1
+    pub = anonymize_report(r)
+    assert pub["differences"]["games_removed"] == 1 and "DATA_LOSS_DETECTED" in pub["warnings"]
+
+
+@pytest.mark.parametrize("sql,attendu", [
+    ("DROP TABLE tbl_trophy_flag", "table tbl_trophy_flag"),
+    ("ALTER TABLE tbl_trophy_flag DROP COLUMN time_unlocked", "colonne tbl_trophy_flag.time_unlocked")])
+def test_schema_incomplet(bases, tmp_path, sql, attendu):
+    from ps4trophy.diagnostics import IncompleteSchema
+    a, _ = bases
+    b = _variant(a, str(tmp_path / "b.db"), [sql])
+    with pytest.raises(IncompleteSchema, match=attendu):
+        compare_databases(a, b)
+
+
+def test_categories_de_jeux_et_incoherences(bases, tmp_path):
+    a, _ = bases
+    # métadonnée seule (horodatage) : pas de changement de trophée
+    b = _variant(a, str(tmp_path / "b.db"), ["UPDATE tbl_trophy_title SET time_last_update='2030-01-01T00:00:00.00Z'"])
+    pub = anonymize_report(compare_databases(a, b))
+    d = pub["differences"]
+    assert (d["games_with_trophy_changes"], d["games_with_metadata_changes"], d["games_with_any_changes"]) == (0, 1, 1)
+    # incohérence qui change de nature : progression → compteur
+    x = _variant(a, str(tmp_path / "x.db"), ["UPDATE tbl_trophy_title SET progress = progress + 7"])
+    y = _variant(a, str(tmp_path / "y.db"), ["UPDATE tbl_trophy_title SET unlocked_gold_num = unlocked_gold_num + 1"])
+    inc = compare_databases(x, y)["incoherences"]
+    assert inc["nature_changee"] == ["NPWR13087_00"] and inc["persistantes"] == inc["nouvelles"] == []
+
+
+def test_sections_vides_et_version(bases):
+    a, _ = bases
+    txt = render_text(anonymize_report(compare_databases(a, a)))
+    assert "Aucun changement parmi les éléments analysés." in txt and "format de rapport 2" in txt
+    assert "Logiciel " in txt and "ALERTES : aucune" in txt

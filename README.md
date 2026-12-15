@@ -21,13 +21,27 @@ Elle édite les trophées d'une PS4 jailbreakée à partir d'un export **Apollo*
 
 Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophées déjà obtenus sur la console restent intouchables. L'app génère le dossier à réimporter avec Apollo, plus la base corrigée (désactivable), dans un zip.
 
+**Archive générée (privée) :**
+
+```text
+<NPWR>_<date>_PRIVE/            (+ <NPWR>_<date>_PRIVE.zip)
+  ARCHIVE_PRIVEE.txt            données personnelles : ne pas publier, ne pas transmettre
+  LISEZMOI.txt                  import et retour arrière
+  manifest.json                 empreintes SHA-256, sans identifiant de compte
+  a_importer/<NPWR>/            set modifié, à importer avec Apollo
+  a_importer/trophy_local.db    base modifiée : seulement si l'option EXPÉRIMENTALE est cochée (décochée par défaut)
+  sauvegarde/<NPWR>/            tes fichiers d'origine
+  sauvegarde/trophy_local.db    ta base d'origine (toujours, si une base était ouverte)
+```
+
 **Protection des données :**
-- les fichiers d'origine ne sont jamais modifiés, quel que soit le dossier de sortie choisi ;
-- chaque génération crée un nouveau dossier daté, construit sous un nom temporaire puis renommé d'un coup ;
-- une erreur (droits, disque plein…) ne laisse rien derrière elle ;
+- les fichiers d'origine ne sont jamais modifiés, quel que soit le dossier de sortie ;
+- une sortie à l'intérieur du dossier du jeu est refusée. Le contrôle passe par le chemin réel et l'identité de fichier, ce qui couvre les liens symboliques et physiques ;
+- la construction se fait dans un dossier temporaire unique du même disque, puis la publication se fait par renommage atomique, avec un nom réservé de façon exclusive : deux générations simultanées ne se mélangent pas ;
+- une erreur avant publication ne laisse rien derrière elle. Une erreur sur le zip est annoncée comme **réussite partielle** : le dossier est complet, le zip est absent ;
+- les empreintes des originaux sont vérifiées avant, après, et après une erreur ;
 - les bases sont lues en lecture seule ;
-- une copie des originaux (`original/`) est jointe pour revenir en arrière, avec un `manifest.json` d'empreintes SHA-256, sans identifiant de compte ;
-- un `LISEZMOI.txt` donne l'import et le retour arrière.
+- **l'option « inclure la base modifiée » est expérimentale et décochée par défaut** (menu Avancé). Une base modifiée a déjà été suivie d'une reconstruction par la console, pendant laquelle 3 trophées ont disparu. L'absence de base modifiée n'est pas pour autant une garantie de compatibilité.
 
 - Lancer : `Lancer Trophy Forge PS4 (Mac).command` / `(Windows).bat`, ou `python -m ps4trophy`.
 - Compiler : `pyinstaller TrophyForgePS4.spec`.
@@ -84,9 +98,39 @@ python -m ps4trophy.diagnostics avant.db apres.db --prive    # rapport complet, 
 options : --json, -o fichier
 ```
 
-- **Lecture seule :** les bases sont ouvertes avec `mode=ro` et rien n'est réparé. Les tests vérifient qu'empreinte et date de modification restent identiques.
-- **Appariement :** les jeux sont appariés par leur NPWR, les trophées par (NPWR, numéro). On n'utilise jamais les identifiants internes que la console renumérote. Le diagnostic distingue ainsi une renumérotation d'une vraie perte.
-- **Rapport anonymisé :** il est construit par **liste blanche** et ne contient que des compteurs, des résultats de contrôles et des numéros de trophées rattachés à des alias (« jeu 1 »…). Il ne contient aucun NPWR, titre, date, chemin, identifiant de compte ni empreinte de fichier.
+- **Lecture seule :** les bases sont ouvertes avec `mode=ro` et rien n'est réparé.
+- **Appariement par clés stables :** NPWR pour un jeu, (NPWR, numéro) pour un trophée. On n'utilise jamais les identifiants internes que la console renumérote.
+- **Catégories distinguées :**
+  - trophées perdus, gagnés ou redatés ;
+  - lignes supprimées, dont celles de trophées obtenus ;
+  - jeux disparus ;
+  - attributs ;
+  - métadonnées de jeu ;
+  - incohérences de compteurs persistantes, de nature changée, disparues ou nouvelles ;
+  - structure et organisation physique SQLite.
+- **Rapport anonymisé :** construit par **liste blanche**. Il ne contient que des compteurs, des résultats de contrôles et des numéros de trophées rattachés à des alias (« jeu 1 »…, propres à chaque rapport). Il ne contient aucun NPWR, titre, date, chemin, identifiant de compte ni empreinte de fichier. Il ne faut pas le confondre avec l'**archive privée** produite par la génération.
+
+### Format des rapports
+
+`format_version` 2 (`1.0-dev`). Changements par rapport à la version 1 :
+
+- `differences.affected_games` est **supprimé**. Il était ambigu : il ne comptait que les jeux dont les trophées avaient changé. Il est remplacé par :
+  - `games_with_trophy_changes` ;
+  - `games_with_metadata_changes` ;
+  - `games_with_any_changes` (l'union des deux, pas leur somme).
+- Ajouts :
+  - `differences.removed_unlocked_trophies` et `removed_unlocked` ;
+  - `counter_mismatches.persistent`, `changed_nature`, `disappeared`, `new` et `before_detail` ;
+  - `software_version`.
+- `DATA_LOSS_DETECTED` est aussi émis quand la ligne d'un trophée obtenu disparaît, ou quand un jeu disparaît.
+
+### Limites du diagnostic
+
+- Il ne compare que `trophy_local.db`. Les fichiers de set et `trophy_net.db` ne sont qu'inspectés (présence, taille, empreinte, structure).
+- Une « perte » veut dire « obtenu dans l'état A, non obtenu ou absent dans l'état B ». Le diagnostic constate, il **n'explique pas la cause**.
+- `RECREATION_PROBABLE` n'est qu'un indice : baisse de `schema_version` et renumérotation observées ensemble. Par construction, cette alerte n'apparaît que dans le sens chronologique.
+- La cohérence des compteurs repose sur la formule de progression, vérifiée sur un seul profil de 40 jeux.
+- Un schéma incomplet (table ou colonne manquante) est refusé, pas comparé partiellement.
 
 ## Contenu
 
