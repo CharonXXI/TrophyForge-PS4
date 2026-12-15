@@ -87,6 +87,19 @@ Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophé
 - *NP-35645-3 est sans lien avec nos fichiers.* Conclusion retirée : témoignage contraire de l'utilisateur, cause non établie.
 - *`schema_version` qui diminue prouve une reconstruction.* Ce n'est qu'un indice parmi d'autres, pas un compteur de reconstructions.
 
+## TrophyForge PS4 Diagnostic (application autonome, 1.0.0-alpha.1)
+
+Une application séparée, **en lecture seule**, qui analyse une base `trophy_local.db` ou en compare deux, puis exporte des rapports. Elle **n'embarque pas** le moteur PS3 ni les modules de modification. Elle ne communique ni avec la console ni avec Internet, et ne garde aucun historique des fichiers ouverts.
+
+- Lancer depuis les sources : `python TrophyForgeDiagnostic.py`.
+- Compiler : `pyinstaller packaging/TrophyForgeDiagnostic.spec --noconfirm` (mode dossier).
+- Versions compilées Windows, macOS et Linux : générées par GitHub Actions (onglet *Actions*, workflow « Diagnostic »). Ce workflow exécute la suite de tests complète sur chaque système, compile l'application, puis lance le programme compilé (mode `--test-auto`) sur des bases de test rangées dans un dossier dont le nom contient un accent et un espace.
+- Exports possibles :
+  - **anonymisé** (par défaut, partageable) ;
+  - **statistiques seules** (aucun numéro de trophée) ;
+  - **privé** (avec confirmation, à ne pas diffuser).
+- Les niveaux de gravité sont signalés par des symboles (✓ ℹ ⚠ ✗) en plus des couleurs.
+
 ## Diagnostic (lecture seule)
 
 Menu **Diagnostic** de l'app, ou en ligne de commande :
@@ -112,7 +125,15 @@ options : --json, -o fichier
 
 ### Format des rapports
 
-`format_version` 2 (`1.0-dev`). Changements par rapport à la version 1 :
+`format_version` 3 (`1.0-dev`).
+
+Changements de la version 3 :
+
+- ajout de `differences.games_with_both_changes`, `games_with_metadata_only`, `games_with_trophy_changes_only` et `games_unchanged` ;
+- ajout de `differences.game_fields_direction` : pour chaque champ, valeur augmentée, diminuée ou non comparable. **Une variation n'est pas qualifiée d'anomalie.**
+- nouveau niveau d'export `level: statistics_only`, sans numéros de trophées ni alias de jeux.
+
+Changements de la version 2 (par rapport à la version 1) :
 
 - `differences.affected_games` est **supprimé**. Il était ambigu : il ne comptait que les jeux dont les trophées avaient changé. Il est remplacé par :
   - `games_with_trophy_changes` ;

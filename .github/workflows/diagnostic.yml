@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["ps4trophy/**", "tests/**", "packaging/**", "TrophyForgeDiagnostic.py", ".github/workflows/diagnostic.yml"]
+    paths: ["ps4trophy/**", "tests/**", "packaging/**", "TrophyForgeDiagnostic.py", "requirements.txt", ".github/workflows/diagnostic.yml"]
 
 permissions:
   contents: read
@@ -62,28 +62,14 @@ jobs:
           c.commit(); c.close()
           PY
 
-      - name: Exécution du programme compilé (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Exécution du programme compilé (sans Python)
+        timeout-minutes: 6
+        shell: bash
         run: |
-          $exe = "dist\TrophyForgePS4-Diagnostic\TrophyForgePS4-Diagnostic.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList @("--test-auto", "smoke\rapport.txt", "`"smoke\dossier é espace\avant.db`"", "`"smoke\dossier é espace\après.db`"") -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode -ne 0) { throw "code $($p.ExitCode)" }
-          Get-Content smoke\rapport.txt -Encoding UTF8 | Select-Object -First 40
-          if (-not (Select-String -Path smoke\rapport.txt -Pattern "Perdus .* 1" -Quiet)) { throw "perte non détectée" }
-
-      - name: Exécution du programme compilé (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          "dist/TrophyForgePS4 Diagnostic.app/Contents/MacOS/TrophyForgePS4-Diagnostic" --test-auto smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db"
-          head -40 smoke/rapport.txt
-          grep -E "Perdus .* 1" smoke/rapport.txt
-
-      - name: Exécution du programme compilé (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          dist/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic --test-auto smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db"
-          grep -E "Perdus .* 1" smoke/rapport.txt
+          if [ "$RUNNER_OS" = "Windows" ]; then EXE="dist/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic.exe"
+          elif [ "$RUNNER_OS" = "macOS" ]; then EXE="dist/TrophyForgePS4 Diagnostic.app/Contents/MacOS/TrophyForgePS4-Diagnostic"
+          else EXE="dist/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic"; fi
+          python packaging/smoke_test.py "$EXE" smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db"
 
       - name: Taille
         shell: bash
