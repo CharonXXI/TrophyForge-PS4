@@ -301,6 +301,23 @@ class DiagnosticWindow(QMainWindow):
                           "Licence MIT.")
 
 
+def _say(text: str, err: bool = False):
+    """Écrit sur la console si elle existe (une application fenêtrée Windows n'en a pas : sys.stdout est None),
+    en UTF-8 quel que soit l'encodage de la console (cp1252 sous Windows ne connaît pas ✓ ⚠ ✗)."""
+    stream = sys.stderr if err else sys.stdout
+    if stream is None:
+        return
+    try:
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+    try:
+        stream.write(text + "\n")
+        stream.flush()
+    except (OSError, UnicodeError):
+        pass
+
+
 def _auto_test(argv) -> int:
     """--test-auto RAPPORT.txt BASE1 [BASE2] : ouvre la fenêtre, analyse ou compare, exporte le rapport
     anonymisé puis quitte. Sert à vérifier une compilation sur une machine sans Python (aucune action manuelle)."""
@@ -309,7 +326,7 @@ def _auto_test(argv) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     w = DiagnosticWindow()
     w.show()
-    QMessageBox.warning = staticmethod(lambda *a, **k: print("ERREUR :", a[2], file=sys.stderr) or 0)
+    QMessageBox.warning = staticmethod(lambda *a, **k: _say("ERREUR : " + a[2], err=True) or 0)
     w.pick("ref", dbs[0])
     if len(dbs) > 1:
         w.pick("cmp", dbs[1])
@@ -319,9 +336,9 @@ def _auto_test(argv) -> int:
     app.processEvents()
     if not w.public:
         return 2
-    print(w.export("anonymise", out) or "", flush=True)
+    _say(w.export("anonymise", out) or "")
     for _, t in D.summary(w.public):
-        print(t, flush=True)
+        _say(t)
     w.close()
     return 0
 

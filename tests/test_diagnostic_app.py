@@ -124,3 +124,16 @@ def test_mode_test_auto(tmp_path, two):
                        timeout=60)
     assert r.returncode == 0, r.stderr
     assert "✗" in r.stdout and out.exists()
+
+
+def test_console_cp1252_ou_absente(monkeypatch):
+    """Windows : console en cp1252, ou aucune console (application fenêtrée) — l'écriture ne doit jamais planter."""
+    import io
+    from ps4trophy import diagnostic_app as M
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    M._say("✓ ⚠ ✗ ℹ")
+    sys.stdout.flush()
+    assert "✓".encode() in raw.getvalue()
+    monkeypatch.setattr(sys, "stdout", None)
+    M._say("✓")  # ne lève rien
