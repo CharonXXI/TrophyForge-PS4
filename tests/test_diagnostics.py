@@ -213,5 +213,35 @@ def test_categories_de_jeux_et_incoherences(bases, tmp_path):
 def test_sections_vides_et_version(bases):
     a, _ = bases
     txt = render_text(anonymize_report(compare_databases(a, a)))
-    assert "Aucun changement parmi les éléments analysés." in txt and "format de rapport 2" in txt
+    assert "Aucun changement parmi les éléments analysés." in txt and "format de rapport 3" in txt
     assert "Logiciel " in txt and "ALERTES : aucune" in txt
+
+
+# ---------------------------------------------------------------- format 3
+def test_sens_des_changements_et_categories(bases, tmp_path):
+    a, _ = bases
+    b = _variant(a, str(tmp_path / "b.db"), ["UPDATE tbl_trophy_title SET data_file_revision = data_file_revision - 2",
+                                            "UPDATE tbl_trophy_title SET time_last_update='2031-01-01T00:00:00.00Z'"])
+    d = anonymize_report(compare_databases(a, b))["differences"]
+    assert d["game_fields_direction"]["data_file_revision"] == {"increased": 0, "decreased": 1, "not_comparable": 0}
+    assert d["game_fields_direction"]["time_last_update"]["not_comparable"] == 1
+    assert (d["games_with_both_changes"], d["games_with_metadata_only"], d["games_with_trophy_changes_only"],
+            d["games_unchanged"]) == (0, 1, 0, 0)
+    txt = render_text(anonymize_report(compare_databases(a, b)))
+    assert "(1 ↓)" in txt and "n'est pas forcément une anomalie" in txt
+
+
+def test_statistiques_seules_et_synthese(bases, tmp_path):
+    from ps4trophy.diagnostics import stats_only, summary
+    a, _ = bases
+    b = str(tmp_path / "b.db")
+    _rebuilt_copy(a, b, lose=1)
+    pub = anonymize_report(compare_databases(a, b))
+    st = stats_only(pub)
+    txt = json.dumps(st)
+    assert "trophee" not in txt and "jeu 1" not in txt and st["differences"]["lost_trophies"] == 1
+    lines = [t for _, t in summary(pub)]
+    assert any(t.startswith("✗") for t in lines)
+    assert not any("sans risque" in t or "entièrement valide" in t for t in lines)
+    ok = [t for _, t in summary(anonymize_report(compare_databases(a, a)))]
+    assert any("parmi les contrôles effectués" in t for t in ok)

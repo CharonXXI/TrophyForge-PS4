@@ -29,7 +29,7 @@ from .db import check_counts, connect_ro
 
 from . import __version__
 
-FORMAT_VERSION = 2  # v2 : voir README « Format des rapports »
+FORMAT_VERSION = 3  # v3 : voir README « Format des rapports »
 APP = "TrophyForge-PS4"
 REQUIRED = {"tbl_trophy_title": ("id", "trophy_title_id", "title", "progress", "unlocked_trophy_num"),
             "tbl_trophy_flag": ("trophy_title_id", "trophyid", "unlocked", "time_unlocked", "grade", "hidden",
@@ -189,11 +189,18 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
     r["attributs_modifies"] = attrs
     r["groupes_ajoutes"] = sorted(b["groupes"] - a["groupes"])
     r["groupes_retires"] = sorted(a["groupes"] - b["groupes"])
-    champs = {}
+    champs, sens = {}, {}
     for g in common:
         for col, v in ga[g]["champs"].items():
-            if gb[g]["champs"].get(col) != v:
+            w = gb[g]["champs"].get(col)
+            if w != v:
                 champs.setdefault(col, []).append(g)
+                d = sens.setdefault(col, {"augmente": 0, "diminue": 0, "non_comparable": 0})
+                if isinstance(v, (int, float)) and isinstance(w, (int, float)) and not isinstance(v, bool):
+                    d["augmente" if w > v else "diminue"] += 1
+                else:
+                    d["non_comparable"] += 1
+    r["sens_des_changements"] = sens
     r["champs_jeux_modifies"] = champs
     r["revision_modifiee"] = champs.get("revision", [])
     trophy_games = {g for g, _ in lost + gained + redated + attrs + r["trophees_ajoutes"] + r["trophees_retires"]}
@@ -201,6 +208,10 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
     r["jeux_changements_trophees"] = sorted(trophy_games)
     r["jeux_changements_metadonnees"] = sorted(meta_games)
     r["jeux_changements_tous"] = sorted(trophy_games | meta_games | set(r["jeux_ajoutes"]) | set(r["jeux_retires"]))
+    r["jeux_categories"] = {"trophees_et_metadonnees": len(trophy_games & meta_games),
+                            "metadonnees_seulement": len(meta_games - trophy_games),
+                            "trophees_seulement": len(trophy_games - meta_games),
+                            "inchanges": len(set(common) - trophy_games - meta_games)}
     r["ecarts_compteurs"] = {"avant": a["ecarts_compteurs"], "apres": b["ecarts_compteurs"]}
     ea = {e["jeu"]: e["ecarts"] for e in a["ecarts_compteurs"]}
     eb = {e["jeu"]: e["ecarts"] for e in b["ecarts_compteurs"]}
@@ -266,8 +277,16 @@ def anonymize_report(report: dict) -> dict:
                            "games_with_trophy_changes": len(report["jeux_changements_trophees"]),
                            "games_with_metadata_changes": len(report["jeux_changements_metadonnees"]),
                            "games_with_any_changes": len(report["jeux_changements_tous"]),
+                           "games_with_both_changes": report["jeux_categories"]["trophees_et_metadonnees"],
+                           "games_with_metadata_only": report["jeux_categories"]["metadonnees_seulement"],
+                           "games_with_trophy_changes_only": report["jeux_categories"]["trophees_seulement"],
+                           "games_unchanged": report["jeux_categories"]["inchanges"],
                            "game_fields_changed": {k: len(v) for k, v in sorted(report["champs_jeux_modifies"].items())
-                                                   if k not in ("trophy_title_id", "title")}},
+                                                   if k not in ("trophy_title_id", "title")},
+                           "game_fields_direction": {k: {"increased": v["augmente"], "decreased": v["diminue"],
+                                                         "not_comparable": v["non_comparable"]}
+                                                     for k, v in sorted(report["sens_des_changements"].items())
+                                                     if k not in ("trophy_title_id", "title")}},
            "lost": troph(report["trophees_perdus"]), "gained": troph(report["trophees_gagnes"]),
            "redated": troph(report["dates_modifiees"]),
            "removed_unlocked": troph(report["trophees_retires_obtenus"]),
@@ -288,6 +307,67 @@ def anonymize_report(report: dict) -> dict:
            "warnings": list(report["alertes"]), "source_files_modified": False,
            "software_version": report.get("version_logiciel", __version__)}
     return pub
+
+
+def stats_only(public: dict) -> dict:
+    """Niveau « statistiques uniquement » : retire tout numéro de trophée, type individuel et alias de jeu."""
+    out = {k: v for k, v in public.items() if k not in ("lost", "gained", "redated", "removed_unlocked")}
+    out["level"] = "statistics_only"
+    if "counter_mismatches" in out and isinstance(out["counter_mismatches"], dict):
+        out["counter_mismatches"] = {k: v for k, v in out["counter_mismatches"].items() if not k.endswith("_detail")}
+    return out
+
+
+def summary(public: dict) -> list[tuple[str, str]]:
+    """Lignes de synthèse (niveau, texte) pour l'interface. Niveaux : ok, info, warn, loss.
+    Le texte commence par un symbole, pour ne pas dépendre de la couleur."""
+    S = {"ok": "✓", "info": "ℹ", "warn": "⚠", "loss": "✗"}
+    out = []
+
+    def add(level, text):
+        out.append((level, f"{S[level]} {text}"))
+    if "differences" in public:
+        d, lib, cm = public["differences"], public["library"], public["counter_mismatches"]
+        ok = public["integrity"]["before"] == public["integrity"]["after"] == "ok"
+        add("ok" if ok else "loss", "Intégrité SQLite correcte (avant et après)" if ok else
+            f"Intégrité SQLite : avant {public['integrity']['before']}, après {public['integrity']['after']}")
+        add("info", f"{lib['games_before']} → {lib['games_after']} jeux, "
+                    f"{lib['trophies_before']} → {lib['trophies_after']} trophées référencés")
+        lost = d["lost_trophies"] + d["removed_unlocked_trophies"]
+        if lost:
+            add("loss", f"{lost} trophée(s) obtenu(s) dans la base de référence ne le sont plus ou n'existent plus")
+        if d["games_removed"]:
+            add("loss", f"{d['games_removed']} jeu(x) absent(s) de la base comparée")
+        if d["gained_trophies"]:
+            add("info", f"{d['gained_trophies']} trophée(s) obtenu(s) en plus")
+        if d["redated_trophies"]:
+            add("warn", f"{d['redated_trophies']} date(s) de trophée modifiée(s)")
+        if d["renumbered_games"]:
+            add("warn", f"{d['renumbered_games']} identifiant(s) interne(s) de jeu modifié(s) (renumérotation)")
+        if d["games_with_metadata_only"]:
+            add("info", f"{d['games_with_metadata_only']} jeu(x) avec métadonnées modifiées seulement")
+        if cm["new"] or cm["changed_nature"]:
+            add("warn", f"{cm['new']} nouvelle(s) incohérence(s) de compteurs, {cm['changed_nature']} de nature changée")
+        if cm["persistent"]:
+            add("info", f"{cm['persistent']} incohérence(s) de compteurs déjà présente(s) et inchangée(s)")
+        if cm["disappeared"]:
+            add("info", f"{cm['disappeared']} incohérence(s) de compteurs disparue(s)")
+        if cm["after"] == 0:
+            add("ok", "Aucune incohérence de compteurs détectée parmi les contrôles effectués (base comparée)")
+        if not lost and not d["games_removed"]:
+            add("ok", "Aucune perte de trophée détectée parmi les contrôles effectués")
+    else:
+        lib = public["library"]
+        ok = public["integrity"] == "ok"
+        add("ok" if ok else "loss", "Intégrité SQLite correcte" if ok else f"Intégrité SQLite : {public['integrity']}")
+        add("info", f"{lib['games']} jeux, {lib['trophies']} trophées référencés, {lib['unlocked']} obtenus")
+        if lib["unlocked_without_date"]:
+            add("warn", f"{lib['unlocked_without_date']} trophée(s) obtenu(s) sans date")
+        if public["counter_mismatches"]:
+            add("warn", f"{public['counter_mismatches']} jeu(x) aux compteurs incohérents")
+        else:
+            add("ok", "Aucune incohérence de compteurs détectée parmi les contrôles effectués")
+    return out
 
 
 def _anonymize_single(info: dict) -> dict:
@@ -317,9 +397,11 @@ def render_text(rep: dict) -> str:
               f"  Trophées  {lib['trophies_before']} → {lib['trophies_after']}",
               f"  Jeux renumérotés (identifiants internes) : {d['renumbered_games']}",
               "", "JEUX CONCERNÉS",
-              f"  Avec changements de trophées      {d['games_with_trophy_changes']}",
-              f"  Avec changements de métadonnées   {d['games_with_metadata_changes']}",
+              f"  Trophées et métadonnées           {d['games_with_both_changes']}",
+              f"  Métadonnées seulement             {d['games_with_metadata_only']}",
+              f"  Trophées seulement                {d['games_with_trophy_changes_only']}",
               f"  Au total (union)                  {d['games_with_any_changes']}",
+              f"  Sans changement recensé           {d['games_unchanged']}",
               "", "CHANGEMENTS DE TROPHÉES",
               f"  Perdus (obtenu → non obtenu)   {d['lost_trophies']}",
               f"  Gagnés                         {d['gained_trophies']}",
@@ -341,7 +423,14 @@ def render_text(rep: dict) -> str:
         L += [f"  Avant — {e['jeu']} : {', '.join(e['champs'])}" for e in cm["before_detail"]]
         L += [f"  Après — {e['jeu']} : {', '.join(e['champs'])}" for e in cm["after_detail"]]
         L += ["", "CHAMPS DE JEU MODIFIÉS (nombre de jeux)"]
-        L += [f"  {k} : {v}" for k, v in d["game_fields_changed"].items()] or [none]
+        def _dir(k):
+            x = d["game_fields_direction"].get(k, {})
+            parts = [f"{n} {lab}" for lab, n in (("↑", x.get("increased", 0)), ("↓", x.get("decreased", 0)),
+                                                  ("non comparable", x.get("not_comparable", 0))) if n]
+            return f"  ({', '.join(parts)})" if parts else ""
+        L += [f"  {k} : {v}{_dir(k)}" for k, v in d["game_fields_changed"].items()] or [none]
+        L += ["  ↑ / ↓ : valeur numérique augmentée / diminuée. Une variation n'est pas forcément une anomalie."
+              ] if d["game_fields_changed"] else []
         sq = rep["sqlite"]
         L += ["", "SQLITE (avant → après)"]
         L += [f"  {p} : {v[0]} → {v[1]}" for p, v in sq.items() if v[0] != v[1]] or [none]
