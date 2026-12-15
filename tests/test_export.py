@@ -121,9 +121,13 @@ def test_refuse_lien_symbolique_vers_le_set(tmp_path):
     os.symlink(v.set_dir, link)
     with pytest.raises(ExportError, match="intérieur du dossier du jeu"):
         export(v, str(link))
-    rel = os.path.relpath(v.set_dir)  # chemin relatif vers le même dossier
-    with pytest.raises(ExportError):
-        export(v, rel)
+    try:
+        rel = os.path.relpath(v.set_dir)  # chemin relatif vers le même dossier
+    except ValueError:  # Windows : dossier temporaire et dossier courant sur deux lecteurs différents
+        rel = None
+    if rel:
+        with pytest.raises(ExportError):
+            export(v, rel)
     assert _unchanged(h)
 
 
