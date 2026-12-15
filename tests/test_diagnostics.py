@@ -214,7 +214,7 @@ def test_sections_vides_et_version(bases):
     a, _ = bases
     txt = render_text(anonymize_report(compare_databases(a, a)))
     assert "Aucun changement parmi les éléments analysés." in txt and "format de rapport 3" in txt
-    assert "Logiciel " in txt and "ALERTES : aucune" in txt
+    assert "Diagnostic " in txt and "compilation " in txt and "ALERTES : aucune" in txt
 
 
 # ---------------------------------------------------------------- format 3
@@ -245,3 +245,26 @@ def test_statistiques_seules_et_synthese(bases, tmp_path):
     assert not any("sans risque" in t or "entièrement valide" in t for t in lines)
     ok = [t for _, t in summary(anonymize_report(compare_databases(a, a)))]
     assert any("parmi les contrôles effectués" in t for t in ok)
+
+
+def test_invariants_format_3(bases, tmp_path):
+    """Pour chaque champ : ↑ + ↓ + non comparable = nombre de jeux annoncé ; catégories de jeux = bibliothèque."""
+    a, _ = bases
+    variants = [
+        ["UPDATE tbl_trophy_title SET data_file_revision = data_file_revision - 2"],
+        ["UPDATE tbl_trophy_title SET progress = progress + 3, time_last_update='2031-01-01T00:00:00.00Z'"],
+        ["UPDATE tbl_trophy_flag SET unlocked=0 WHERE trophyid=1", "UPDATE tbl_trophy_title SET id = id + 4",
+         "UPDATE tbl_trophy_flag SET title_id = title_id + 4"],
+    ]
+    for i, sql in enumerate(variants):
+        b = _variant(a, str(tmp_path / f"v{i}.db"), sql)
+        for x, y in ((a, b), (b, a), (a, a)):
+            d = anonymize_report(compare_databases(x, y))["differences"]
+            for k, n in d["game_fields_changed"].items():
+                s = d["game_fields_direction"][k]
+                assert s["increased"] + s["decreased"] + s["not_comparable"] == n, k
+            lib = compare_databases(x, y)
+            assert (d["games_with_both_changes"] + d["games_with_metadata_only"] + d["games_with_trophy_changes_only"]
+                    + d["games_unchanged"]) == len(set(lib["details"]["titres"]))
+            assert d["games_with_any_changes"] == (d["games_with_both_changes"] + d["games_with_metadata_only"]
+                                                    + d["games_with_trophy_changes_only"])

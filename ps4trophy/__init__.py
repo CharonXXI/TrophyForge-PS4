@@ -1,2 +1,2 @@
 """Trophy Forge PS4."""
-__version__ = "1.0-dev"
+from .version import PROJECT_VERSION as __version__  # noqa: F401

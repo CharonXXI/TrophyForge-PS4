@@ -1,0 +1,5 @@
+# Environnement MINIMAL de compilation du Diagnostic (versions épinglées).
+# PySide6 6.9.3 : binaires arm64 et x86_64 déclarant macOS 12.0 minimum (minos), contre 14.4 / 26.0 pour 6.12.1.
+# Ne pas monter cette version sans relancer packaging/check_macos_min.py (le workflow le fait et bloque sinon).
+PySide6-Essentials==6.9.3
+pyinstaller==6.22.3

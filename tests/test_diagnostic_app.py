@@ -64,7 +64,7 @@ def test_comparaison_et_tableaux(app, two):
     texts = [w.summary.item(i).text() for i in range(w.summary.count())]
     assert all(t[0] in "✓ℹ⚠✗" for t in texts)  # gravité lisible sans la couleur
     assert w.t_diff.rowCount() == 1 and w.t_diff.item(0, 0).text() == "Perdu"
-    assert w.e_ref.text() == "référence avant.db"  # nom seul affiché
+    assert w.card_ref.name.text() == "référence avant.db"  # nom seul affiché
     assert (_sha(a), _sha(b)) == h
 
 
@@ -137,3 +137,146 @@ def test_console_cp1252_ou_absente(monkeypatch):
     assert "✓".encode() in raw.getvalue()
     monkeypatch.setattr(sys, "stdout", None)
     M._say("✓")  # ne lève rien
+
+
+# ---------------------------------------------------------------- lot E.1 : invalidation des résultats
+def _win(app, a, b):
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    w = DiagnosticWindow()
+    w.pick("ref", a)
+    w.pick("cmp", b)
+    w.compare()
+    assert w.public and w.exports_enabled() and w.result_is_current()
+    return w
+
+
+def _assert_invalid(w):
+    assert w.public is None and w.private is None and not w.exports_enabled()
+    assert w.t_diff.rowCount() == 0 and w.t_fields.rowCount() == 0 and w.t_alerts.count() == 0
+    assert w.export("anonymise", "/nonexistent/should_not_be_written.txt") is None
+
+
+def _third(two, tmp_path, name="autre.db"):
+    p = str(tmp_path / name)
+    shutil.copy(two[0], p)
+    return p
+
+
+def test_resultat_invalide_apres_changement_reference(app, two, tmp_path):
+    w = _win(app, *two)
+    w.pick("ref", _third(two, tmp_path))
+    _assert_invalid(w)
+    assert "Relancez l'analyse" in w.summary.item(0).text()
+
+
+def test_resultat_invalide_apres_changement_comparaison(app, two, tmp_path):
+    w = _win(app, *two)
+    w.pick("cmp", _third(two, tmp_path))
+    _assert_invalid(w)
+
+
+def test_resultat_invalide_apres_glisser_deposer(app, two, tmp_path):
+    from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+    w = _win(app, *two)
+    md = QMimeData()
+    md.setUrls([QUrl.fromLocalFile(_third(two, tmp_path))])
+    w.dropEvent(QDropEvent(QPoint(5, 5), Qt.CopyAction, md, Qt.LeftButton, Qt.NoModifier))
+    _assert_invalid(w)
+
+
+def test_exports_desactives_apres_inversion(app, two):
+    w = _win(app, *two)
+    w.card_ref.alias.setText("Avant")
+    w.card_cmp.alias.setText("Après")
+    w.swap()
+    _assert_invalid(w)
+    assert w.paths["ref"] == two[1] and w.card_ref.label() == "Après" and "Après → Avant" in w.direction.text()
+    w.compare()  # sens inversé : la perte devient un gain
+    assert w.public["differences"]["gained_trophies"] == 1 and w.public["differences"]["lost_trophies"] == 0
+
+
+def test_resultat_invalide_apres_retrait(app, two):
+    w = _win(app, *two)
+    w.clear("cmp")
+    _assert_invalid(w)
+
+
+def test_ancien_resultat_indisponible_apres_erreur(app, two, tmp_path, monkeypatch):
+    from ps4trophy import diagnostic_app as M
+    monkeypatch.setattr(M.QMessageBox, "warning", staticmethod(lambda *a, **k: 0))
+    w = _win(app, *two)
+    bad = tmp_path / "abime.db"
+    bad.write_bytes(b"x" * 50)
+    w.pick("cmp", str(bad))
+    w.compare()
+    _assert_invalid(w)
+
+
+def test_annulation_selection_conserve_resultat(app, two, monkeypatch):
+    from ps4trophy import diagnostic_app as M
+    w = _win(app, *two)
+    monkeypatch.setattr(M.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: ("", "")))
+    w.pick("ref")  # l'utilisateur annule le sélecteur
+    assert w.public is not None and w.exports_enabled() and w.result_is_current()
+
+
+def test_fichier_modifie_apres_analyse(app, two):
+    w = _win(app, *two)
+    with open(two[1], "ab") as f:  # un autre programme modifie la base APRÈS l'analyse
+        f.write(b"\0" * 10)
+    assert w.export("anonymise", "/nonexistent/x.txt") is None
+    _assert_invalid(w)
+
+
+def test_fichier_modifie_pendant_analyse(app, two, monkeypatch):
+    from ps4trophy import diagnostic_app as M
+    real = M.D.compare_databases
+
+    def touche_pendant(a, b):
+        r = real(a, b)
+        with open(b, "ab") as f:
+            f.write(b"\0")
+        return r
+    monkeypatch.setattr(M.D, "compare_databases", touche_pendant)
+    w = M.DiagnosticWindow()
+    w.pick("ref", two[0])
+    w.pick("cmp", two[1])
+    w.compare()
+    assert w.public is None and not w.exports_enabled()
+    assert "pendant l'analyse" in w.summary.item(0).text()
+
+
+def test_meme_fichier_et_fichiers_identiques(app, two, tmp_path):
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    w = DiagnosticWindow()
+    w.pick("ref", two[0])
+    w.pick("cmp", two[0])
+    assert "même fichier" in w.direction.text()
+    w.pick("cmp", _third(two, tmp_path, "copie.db"))
+    assert "identiques octet par octet" in w.direction.text()
+    w.compare()  # autorisé : comparaison d'identité
+    assert w.public["differences"]["lost_trophies"] == 0
+
+
+def test_alias_jamais_exportes(app, two, tmp_path):
+    w = _win(app, *two)
+    w.card_ref.alias.setText("Console de Jean Dupont")
+    w.compare()
+    p = w.export("prive", str(tmp_path / "prive.json"))
+    w.copy_summary()
+    for txt in (open(p, encoding="utf-8").read(), QApplication.clipboard().text()):
+        assert "Jean Dupont" not in txt
+
+
+def test_fiche_de_base(app, two):
+    w = _win(app, *two)
+    assert "1 jeux" in w.card_ref.facts.text() and "trophées" in w.card_ref.facts.text()
+
+
+def test_provenance_dans_les_rapports(app, two, tmp_path):
+    from ps4trophy.version import DIAGNOSTIC_VERSION, REPORT_FORMAT_VERSION
+    w = _win(app, *two)
+    rep = json.load(open(w.export("anonymise", str(tmp_path / "r.json")), encoding="utf-8"))
+    assert rep["application"] == "TrophyForge Diagnostic" and rep["application_version"] == DIAGNOSTIC_VERSION
+    assert rep["format_version"] == REPORT_FORMAT_VERSION and rep["build_commit"]

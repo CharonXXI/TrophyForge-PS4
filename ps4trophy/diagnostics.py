@@ -28,8 +28,9 @@ import sys
 from .db import check_counts, connect_ro
 
 from . import __version__
+from .version import REPORT_FORMAT_VERSION, provenance
 
-FORMAT_VERSION = 3  # v3 : voir README « Format des rapports »
+FORMAT_VERSION = REPORT_FORMAT_VERSION  # v3 : voir README « Format des rapports »
 APP = "TrophyForge-PS4"
 REQUIRED = {"tbl_trophy_title": ("id", "trophy_title_id", "title", "progress", "unlocked_trophy_num"),
             "tbl_trophy_flag": ("trophy_title_id", "trophyid", "unlocked", "time_unlocked", "grade", "hidden",
@@ -143,6 +144,7 @@ def inspect_database(path: str) -> dict:
     info["ecarts_compteurs"] = check_counts(path)
     info["mode"] = "lecture_seule"
     info["version_logiciel"] = __version__
+    info["provenance"] = provenance()
     return info
 
 
@@ -239,6 +241,7 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
     r["alertes"] = w
     r["mode"] = "lecture_seule"
     r["version_logiciel"] = __version__
+    r["provenance"] = provenance()
     return r
 
 
@@ -305,7 +308,7 @@ def anonymize_report(report: dict) -> dict:
                          "tables_removed": len(report["structure"]["tables_retirees"]),
                          "tables_with_column_changes": len(report["structure"]["colonnes_modifiees"])},
            "warnings": list(report["alertes"]), "source_files_modified": False,
-           "software_version": report.get("version_logiciel", __version__)}
+           "software_version": report.get("version_logiciel", __version__), **provenance()}
     return pub
 
 
@@ -381,14 +384,16 @@ def _anonymize_single(info: dict) -> dict:
                         "tables": dict(sorted(info["tables"].items()))},
             "counter_mismatches": len(info["ecarts_compteurs"]),
             "counter_mismatch_fields": sorted({k for e in info["ecarts_compteurs"] for k in e["ecarts"]}),
-            "source_files_modified": False, "software_version": info.get("version_logiciel", __version__)}
+            "source_files_modified": False, "software_version": info.get("version_logiciel", __version__),
+            **provenance()}
 
 
 # ------------------------------------------------------------------ rendu / export
 def render_text(rep: dict) -> str:
     """Rendu lisible d'un rapport (anonymisé ou privé, comparaison ou base seule)."""
     L = ["TROPHY FORGE PS4 — DIAGNOSTIC (lecture seule)", "=" * 46,
-         f"Logiciel {rep.get('software_version', __version__)} · format de rapport {FORMAT_VERSION}"]
+         f"Diagnostic {rep.get('application_version', '?')} · projet {rep.get('project_version', __version__)} · "
+         f"format de rapport {FORMAT_VERSION} · compilation {rep.get('build_commit', '?')}"]
     none = "  Aucun changement parmi les éléments analysés."
     if "differences" in rep:  # comparaison anonymisée
         d, lib = rep["differences"], rep["library"]

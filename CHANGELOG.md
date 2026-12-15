@@ -1,0 +1,23 @@
+# Changelog — TrophyForge PS4 Diagnostic
+
+## 1.0.0-alpha.1 (en préparation, non publiée)
+
+Application autonome en lecture seule : analyse d'une base `trophy_local.db`, comparaison de deux bases,
+rapports anonymisé / statistiques seules / privé. Format de rapport 3.
+
+### Corrigé avant publication (lot E.1)
+- Les résultats sont invalidés dès que la sélection change (nouveau fichier, glisser-déposer, inversion,
+  retrait, échec d'analyse, fichier modifié pendant ou après l'analyse) ; exports et copie désactivés.
+- Compatibilité macOS : la compilation précédente embarquait des modules exigeant macOS 26.0 (PySide6 6.12.1)
+  et des frameworks Qt exigeant 14.4, alors que l'Info.plist annonçait 11.0. Politique désormais fixée
+  (`MACOS_MIN = 12.0`), PySide6 épinglé en 6.9.3, et contrôle automatique bloquant.
+
+### Ajouté
+- Bouton « ⇅ Inverser », fiche de chaque base (taille, jeux, trophées), alias temporaires jamais exportés,
+  indication « même fichier » / « fichiers identiques ».
+- Versions centralisées (`ps4trophy/version.py`) et identifiant de compilation dans les rapports.
+- Archives nommées avec version et architecture, `SHA256SUMS.txt`.
+
+### Limites connues
+- macOS : Apple Silicon (arm64) uniquement. Applications non signées (Apple, Microsoft).
+- Aucune réparation : le Diagnostic constate, il n'explique pas les causes.

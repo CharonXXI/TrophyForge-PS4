@@ -6,6 +6,21 @@ import os
 import sys
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+sys.path.insert(0, ROOT)
+
+# identifiant de compilation injecté dans le programme (fichier généré, non versionné)
+import subprocess
+commit = (os.environ.get("GITHUB_SHA") or "")[:7]
+if not commit:
+    try:
+        commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True,
+                                text=True).stdout.strip()
+    except OSError:
+        commit = ""
+with open(os.path.join(ROOT, "ps4trophy", "_build.py"), "w", encoding="utf-8") as f:
+    f.write(f'BUILD_COMMIT = "{commit or "local"}"\n')
+
+from ps4trophy.version import DIAGNOSTIC_BUNDLE_VERSION, DIAGNOSTIC_VERSION, MACOS_MIN
 NAME = "TrophyForgePS4-Diagnostic"
 EXCLUDES = [
     "ps3trophy", "ps4trophy.app", "ps4trophy.export", "ps4trophy.view", "ps4trophy.trpfile", "cryptography",
@@ -34,5 +49,8 @@ coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="TrophyForgePS4 Diagnostic.app", icon=icon,
                  bundle_identifier="io.github.charonxxi.trophyforge-ps4-diagnostic",
-                 info_plist={"CFBundleShortVersionString": "1.0.0", "CFBundleVersion": "1.0.0-alpha.1",
-                             "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0"})
+                 info_plist={"CFBundleShortVersionString": DIAGNOSTIC_BUNDLE_VERSION,
+                             "CFBundleVersion": f"{DIAGNOSTIC_BUNDLE_VERSION}.{commit or '0'}",
+                             "CFBundleGetInfoString": f"TrophyForge PS4 Diagnostic {DIAGNOSTIC_VERSION}",
+                             "NSHighResolutionCapable": True,
+                             "LSMinimumSystemVersion": MACOS_MIN})  # politique du projet, contrôlée après coup
