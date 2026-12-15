@@ -44,7 +44,7 @@ def _sha(p):
 
 def test_independant_du_moteur_ps3():
     code = ("import sys, os; os.environ['QT_QPA_PLATFORM']='offscreen'; import ps4trophy.diagnostic_app; "
-            "bad=[m for m in sys.modules if m.startswith(('ps3trophy','cryptography','PySide6.QtWeb',"
+            "bad=[m for m in sys.modules if m not in ('ps3trophy','ps3trophy.theme') and m.startswith(('ps3trophy','cryptography','PySide6.QtWeb',"
             "'PySide6.QtNetwork','ps4trophy.app','ps4trophy.export','ps4trophy.view'))]; print(bad); "
             "sys.exit(1 if bad else 0)")
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)

@@ -12,13 +12,15 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
+
+from ps3trophy.theme import GRADE_COL, apply_theme  # thème XMB commun à Trophy Forge (module autonome, sans le moteur PS3)
 
 from . import diagnostics as D
 from .db import connect_ro
@@ -27,7 +29,32 @@ from .version import BUILD_COMMIT, DIAGNOSTIC_VERSION, MACOS_MIN, PROJECT_VERSIO
 APP_NAME = "TrophyForge PS4 Diagnostic"
 DIAG_VERSION = DIAGNOSTIC_VERSION
 HERE = os.path.dirname(os.path.abspath(__file__))
-LEVEL_COLOR = {"ok": "#2e9e5b", "info": "#5b8def", "warn": "#d08a17", "loss": "#d0453a"}
+LEVEL_COLORS = {  # couleurs lisibles sur chaque thème ; le symbole reste la vraie information
+    "xmb": {"ok": "#5fd38d", "info": "#8fb3ff", "warn": "#f0b44c", "loss": "#ff6b5e"},
+    "classique": {"ok": "#2e9e5b", "info": "#3d6fd6", "warn": "#b8740c", "loss": "#c8362b"},
+}
+LEVEL_COLOR = LEVEL_COLORS["xmb"]
+# Compléments au thème XMB de Trophy Forge (ps3trophy/theme.py) pour les éléments propres au Diagnostic
+DIAG_QSS = """
+QFrame#card { background: rgba(6,14,32,0.55); border: 1px solid #23385f; border-radius: 10px; }
+QLabel#cardtitle { color: #9fc3ef; font-weight: 700; letter-spacing: 1px; }
+QLabel#facts { color: #9fb0cc; }
+QLabel#direction { color: #cfe0ff; padding: 2px 4px; }
+QLabel#section { color: #9fb7e0; font-weight: 700; letter-spacing: 1px; }
+QLabel#foot { color: #7f8aa0; }
+QTabWidget::pane { border: 1px solid #23385f; border-radius: 8px; background: rgba(6,14,32,0.72); top: -1px; }
+QTabBar::tab { background: #0f1f40; color: #9fb7e0; border: 1px solid #23385f; border-bottom: 0;
+    padding: 6px 14px; border-top-left-radius: 7px; border-top-right-radius: 7px; margin-right: 2px; }
+QTabBar::tab:selected { background: #1c3566; color: white; }
+QTabBar::tab:hover { background: #24468a; }
+QTableWidget { background: rgba(6,14,32,0.72); border: 0; gridline-color: #1d2f52; outline: 0;
+    alternate-background-color: rgba(255,255,255,0.03); }
+QTableWidget::item:selected { background: rgba(70,140,255,0.45); }
+QTableCornerButton::section { background: #0f1f40; border: 0; }
+QPlainTextEdit { background: rgba(6,14,32,0.72); border: 0; }
+QPushButton#danger { background: #3a1e2c; border-color: #7a3550; }
+QPushButton#danger:hover { background: #4d2639; }
+"""
 STALE_MSG = "Les fichiers sélectionnés ont changé. Relancez l'analyse pour obtenir des résultats actualisés."
 ALERT_TEXT = {
     "DATA_LOSS_DETECTED": "Des trophées obtenus dans la base de référence ne le sont plus, ou n'existent plus.",
@@ -72,14 +99,16 @@ class BaseCard(QFrame):
 
     def __init__(self, title: str, default_alias: str, on_browse, on_clear, on_alias):
         super().__init__()
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setObjectName("card")
         g = QGridLayout(self)
-        self.title = QLabel(f"<b>{title}</b>")
+        g.setContentsMargins(14, 10, 14, 10)
+        self.title = QLabel(title)
+        self.title.setObjectName("cardtitle")
         self.name = QLineEdit()
         self.name.setReadOnly(True)
         self.name.setPlaceholderText("Sélectionner un fichier .db (ou le glisser ici)")
         self.facts = QLabel("—")
-        self.facts.setStyleSheet("color: gray")
+        self.facts.setObjectName("facts")
         self.alias = QLineEdit()
         self.alias.setPlaceholderText(default_alias)
         self.alias.setToolTip("Nom temporaire, affiché seulement ici. Jamais enregistré ni exporté.")
@@ -88,7 +117,7 @@ class BaseCard(QFrame):
         b.clicked.connect(on_browse)
         x = QPushButton("✕")
         x.setToolTip("Retirer ce fichier")
-        x.setFixedWidth(32)
+        x.setFixedWidth(36)
         x.clicked.connect(on_clear)
         g.addWidget(self.title, 0, 0, 1, 3)
         g.addWidget(self.name, 1, 0)
@@ -129,6 +158,11 @@ class DiagnosticWindow(QMainWindow):
             a.setShortcut(QKeySequence(key))
             a.triggered.connect(slot)
             m.addAction(a)
+        v = self.menuBar().addMenu("&Affichage")
+        self.a_theme = QAction("Thème sombre (XMB)", self, checkable=True)
+        self.a_theme.setChecked(self.theme() == "xmb")
+        self.a_theme.toggled.connect(self._toggle_theme)
+        v.addAction(self.a_theme)
         h = self.menuBar().addMenu("&Aide")
         a = QAction("À propos", self)
         a.triggered.connect(self.about)
@@ -136,8 +170,32 @@ class DiagnosticWindow(QMainWindow):
 
     def _body(self):
         w = QWidget()
-        v = QVBoxLayout(w)
-        v.addWidget(QLabel(f"<b style='font-size:16px'>TROPHY FORGE DIAGNOSTIC</b> &nbsp; {DIAG_VERSION}"))
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        head = QWidget()
+        head.setObjectName("header")
+        hh = QHBoxLayout(head)
+        hh.setContentsMargins(18, 12, 18, 12)
+        icon = QLabel()
+        pm = QPixmap(os.path.join(HERE, "icon.png"))
+        if not pm.isNull():
+            icon.setPixmap(pm.scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        hh.addWidget(icon)
+        tt = QVBoxLayout()
+        t1 = QLabel("Trophy Forge PS4 — Diagnostic")
+        t1.setObjectName("title")
+        t2 = QLabel(f"Version {DIAG_VERSION} · lecture seule · aucune connexion réseau")
+        t2.setObjectName("sub")
+        tt.addWidget(t1)
+        tt.addWidget(t2)
+        hh.addLayout(tt, 1)
+        outer.addWidget(head)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(8)
+        outer.addWidget(body, 1)
 
         self.card_ref = BaseCard("BASE A — RÉFÉRENCE", "Avant", lambda: self.pick("ref"), lambda: self.clear("ref"),
                                  self._update_direction)
@@ -153,6 +211,7 @@ class DiagnosticWindow(QMainWindow):
         v.addLayout(mid)
         v.addWidget(self.card_cmp)
         self.direction = QLabel()
+        self.direction.setObjectName("direction")
         self.direction.setWordWrap(True)
         v.addWidget(self.direction)
 
@@ -161,15 +220,18 @@ class DiagnosticWindow(QMainWindow):
         self.b_two = QPushButton("Comparer A → B")
         self.b_one.clicked.connect(self.analyse)
         self.b_two.clicked.connect(self.compare)
+        self.b_two.setDefault(True)
         hb.addWidget(self.b_one)
         hb.addWidget(self.b_two)
         hb.addStretch()
         v.addLayout(hb)
 
         self.summary = QListWidget()
-        self.summary.setMaximumHeight(160)
+        self.summary.setMaximumHeight(170)
         self.summary.setSelectionMode(QAbstractItemView.NoSelection)
-        v.addWidget(QLabel("<b>Résultats</b>"))
+        res = QLabel("RÉSULTATS")
+        res.setObjectName("section")
+        v.addWidget(res)
         v.addWidget(self.summary)
 
         self.tabs = QTabWidget()
@@ -193,7 +255,7 @@ class DiagnosticWindow(QMainWindow):
         self.b_stats = QPushButton("Export statistiques seules…")
         self.b_priv = QPushButton("Export privé…")
         self.b_copy = QPushButton("Copier le résumé anonymisé")
-        self.b_anon.setDefault(True)
+        self.b_priv.setObjectName("danger")
         self.b_anon.clicked.connect(lambda: self.export("anonymise"))
         self.b_stats.clicked.connect(lambda: self.export("statistiques"))
         self.b_priv.clicked.connect(lambda: self.export("prive"))
@@ -204,7 +266,7 @@ class DiagnosticWindow(QMainWindow):
         he.addWidget(self.b_priv)
         v.addLayout(he)
         foot = QLabel("Lecture seule — aucun fichier source n'est modifié. Aucune connexion réseau.")
-        foot.setStyleSheet("color: gray")
+        foot.setObjectName("foot")
         v.addWidget(foot)
         self.setCentralWidget(w)
         self._update_direction()
@@ -218,6 +280,22 @@ class DiagnosticWindow(QMainWindow):
         t.verticalHeader().setVisible(False)
         t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         return t
+
+    # ------------------------------------------------------------ thème
+    @staticmethod
+    def theme() -> str:
+        return QSettings("TrophyForge", APP_NAME).value("theme", "xmb")  # seule préférence enregistrée
+
+    def colors(self) -> dict:
+        return LEVEL_COLORS.get(self.theme(), LEVEL_COLORS["xmb"])
+
+    def _toggle_theme(self, on: bool):
+        QSettings("TrophyForge", APP_NAME).setValue("theme", "xmb" if on else "classique")
+        set_theme(QApplication.instance(), self.theme())
+        if self.public is not None and self.result_is_current():
+            self._show(self.private, self.public)
+        elif self.summary.count():
+            self.summary.item(0).setForeground(QColor(self.colors()["info"]))
 
     def _card(self, key) -> BaseCard:
         return self.card_ref if key == "ref" else self.card_cmp
@@ -237,7 +315,7 @@ class DiagnosticWindow(QMainWindow):
         self.summary.clear()
         if message:
             it = QListWidgetItem("ℹ " + message)
-            it.setForeground(QColor(LEVEL_COLOR["info"]))
+            it.setForeground(QColor(self.colors()["info"]))
             self.summary.addItem(it)
         self.t_text.setPlainText(message or "")
         for t in (self.t_diff, self.t_fields, self.t_sql):
@@ -384,7 +462,7 @@ class DiagnosticWindow(QMainWindow):
         self.summary.clear()
         for level, text in D.summary(public):
             it = QListWidgetItem(text)
-            it.setForeground(QColor(LEVEL_COLOR[level]))
+            it.setForeground(QColor(self.colors()[level]))
             it.setData(Qt.UserRole, level)
             self.summary.addItem(it)
         self.t_text.setPlainText(D.render_text(public))
@@ -418,6 +496,9 @@ class DiagnosticWindow(QMainWindow):
             for c, v in enumerate(row):
                 it = QTableWidgetItem()
                 it.setData(Qt.DisplayRole, v if isinstance(v, (int, float)) else str(v))
+                g = {"platine": "P", "or": "G", "argent": "S", "bronze": "B"}.get(str(v))
+                if g:  # mêmes couleurs de grade que Trophy Forge
+                    it.setForeground(QColor(GRADE_COL[g]))
                 t.setItem(r, c, it)
         t.setSortingEnabled(True)
 
@@ -474,6 +555,12 @@ class DiagnosticWindow(QMainWindow):
                           "aucune télémétrie, aucun historique des fichiers ouverts.\n\nLicence MIT.")
 
 
+def set_theme(app, name: str):
+    apply_theme(app, name)
+    if name == "xmb":
+        app.setStyleSheet(app.styleSheet() + DIAG_QSS)
+
+
 def _say(text: str, err: bool = False):
     """Écrit sur la console si elle existe (une application fenêtrée Windows n'en a pas : sys.stdout est None),
     en UTF-8 quel que soit l'encodage de la console (cp1252 sous Windows ne connaît pas ✓ ⚠ ✗)."""
@@ -497,6 +584,7 @@ def _auto_test(argv) -> int:
     i = argv.index("--test-auto")
     out, dbs = argv[i + 1], [a for a in argv[i + 2:] if not a.startswith("-")]
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    set_theme(app, "xmb")
     w = DiagnosticWindow()
     w.show()
     QMessageBox.warning = staticmethod(lambda *a, **k: _say("ERREUR : " + a[2], err=True) or 0)
@@ -522,7 +610,7 @@ def main():
         sys.exit(_auto_test(sys.argv))
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setStyle("Fusion")  # suit le thème clair / sombre du système (Qt 6.5+)
+    set_theme(app, DiagnosticWindow.theme())  # thème XMB de Trophy Forge par défaut ; « classique » au choix
     icon = os.path.join(HERE, "icon.png")
     if os.path.exists(icon):
         app.setWindowIcon(QIcon(icon))

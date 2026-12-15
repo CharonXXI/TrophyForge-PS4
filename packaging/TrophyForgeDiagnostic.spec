@@ -1,7 +1,7 @@
 # PyInstaller — TrophyForge PS4 Diagnostic (lecture seule), mode dossier (onedir).
 #   pyinstaller packaging/TrophyForgeDiagnostic.spec --noconfirm
 # Résultat : dist/TrophyForgePS4-Diagnostic/ (Windows, Linux) ou dist/TrophyForgePS4 Diagnostic.app (macOS).
-# N'embarque ni le moteur PS3, ni les modules de modification, ni QtWebView / QtNetwork, ni cryptography.
+# N'embarque ni le moteur PS3 (seul son thème XMB, autonome), ni les modules de modification, ni QtWebView / QtNetwork, ni cryptography.
 import os
 import sys
 
@@ -23,7 +23,10 @@ with open(os.path.join(ROOT, "ps4trophy", "_build.py"), "w", encoding="utf-8") a
 from ps4trophy.version import DIAGNOSTIC_BUNDLE_VERSION, DIAGNOSTIC_VERSION, MACOS_MIN
 NAME = "TrophyForgePS4-Diagnostic"
 EXCLUDES = [
-    "ps3trophy", "ps4trophy.app", "ps4trophy.export", "ps4trophy.view", "ps4trophy.trpfile", "cryptography",
+    # moteur PS3 exclu, SAUF ps3trophy.theme (thème XMB commun, module autonome)
+    "ps3trophy.gui", "ps3trophy.generator", "ps3trophy.online", "ps3trophy.webgrab", "ps3trophy.library",
+    "ps3trophy.paths", "ps3trophy.pfd", "ps3trophy.ps3ftp", "ps3trophy.rarete", "ps3trophy.trophyset",
+    "ps3trophy.tropsys", "ps3trophy.__main__", "ps4trophy.app", "ps4trophy.export", "ps4trophy.view", "ps4trophy.trpfile", "cryptography",
     "PySide6.QtNetwork", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebView",
     "PySide6.QtWebChannel", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtPdf",
     "PySide6.QtMultimedia", "PySide6.Qt3DCore", "PySide6.QtCharts", "PySide6.QtDataVisualization",
