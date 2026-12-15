@@ -29,10 +29,10 @@ def _unchanged(h):
     return all(sha256(p) == s for p, s in h.items())
 
 
-@pytest.mark.parametrize("where", ["parent", "set", "ailleurs"])
+@pytest.mark.parametrize("where", ["parent_et_dossier_de_la_base", "ailleurs"])
 def test_originaux_intacts(tmp_path, where):
     v, root, h = _setup(tmp_path)
-    out = {"parent": root, "set": root / "NPWR13087_00", "ailleurs": tmp_path}[where]
+    out = {"parent_et_dossier_de_la_base": root, "ailleurs": tmp_path}[where]
     r = export(v, str(out))
     assert _unchanged(h)
     assert os.path.isdir(r["dossier"]) and r["dossier"] != v.set_dir
@@ -88,3 +88,66 @@ def test_lecture_base_sans_ecriture(tmp_path):
     check_counts(str(root / "trophy_local.db"))
     assert _unchanged(h) and os.path.getmtime(root / "trophy_local.db") == mtime
     assert not os.path.exists(str(root / "trophy_local.db") + "-journal")
+
+
+def test_refuse_sortie_dans_le_set(tmp_path):
+    v, root, h = _setup(tmp_path)
+    sub = root / "NPWR13087_00" / "sortie"
+    sub.mkdir()
+    with pytest.raises(ExportError, match="intérieur du dossier du jeu"):
+        export(v, str(sub))
+    assert _unchanged(h)
+
+
+def test_refuse_lien_symbolique_vers_le_set(tmp_path):
+    v, root, h = _setup(tmp_path)
+    link = tmp_path / "raccourci"
+    os.symlink(v.set_dir, link)
+    with pytest.raises(ExportError, match="intérieur du dossier du jeu"):
+        export(v, str(link))
+    rel = os.path.relpath(v.set_dir)  # chemin relatif vers le même dossier
+    with pytest.raises(ExportError):
+        export(v, rel)
+    assert _unchanged(h)
+
+
+def test_droits_refuses(tmp_path, monkeypatch):
+    v, root, h = _setup(tmp_path)
+    out = tmp_path / "sortie"
+    out.mkdir()
+    real = os.makedirs
+    monkeypatch.setattr(os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
+    with pytest.raises(ExportError, match="Droits insuffisants"):
+        export(v, str(out))
+    monkeypatch.setattr(os, "makedirs", real)
+    assert list(out.iterdir()) == [] and _unchanged(h)
+
+
+def test_disque_plein_avant_ecriture(tmp_path, monkeypatch):
+    v, root, h = _setup(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10, 10, 10))
+    with pytest.raises(ExportError, match="Espace disque insuffisant"):
+        export(v, str(tmp_path))
+    assert _unchanged(h)
+
+
+@pytest.mark.parametrize("cut", [0, 20, 400, 5000])
+def test_fichier_tronque_refuse(tmp_path, cut):
+    from ps4trophy.trp import PS4TrophySet
+    d = tmp_path / "NPWR13087_00"
+    shutil.copytree(SRC, d)
+    data = open(d / "TRPTITLE.DAT", "rb").read()
+    open(d / "TRPTITLE.DAT", "wb").write(data[:cut])
+    with pytest.raises(ValueError, match="tronqué|vide|invalide"):
+        PS4TrophySet(str(d))
+
+
+def test_fichiers_inverses_refuses(tmp_path):
+    from ps4trophy.trp import PS4TrophySet
+    d = tmp_path / "NPWR13087_00"
+    shutil.copytree(SRC, d)
+    os.rename(d / "TRPTITLE.DAT", d / "x")
+    os.rename(d / "TRPTRANS.DAT", d / "TRPTITLE.DAT")
+    os.rename(d / "x", d / "TRPTRANS.DAT")
+    with pytest.raises(ValueError, match="blocs manquants"):
+        PS4TrophySet(str(d))

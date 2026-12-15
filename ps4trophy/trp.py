@@ -53,10 +53,17 @@ class DatFile:
     def __init__(self, path: str):
         self.path = path
         self.d = bytearray(open(path, "rb").read())
+        name = os.path.basename(path)
+        if len(self.d) < 0x30:
+            raise ValueError(f"{name} : fichier vide ou tronqué ({len(self.d)} octets)")
         n = struct.unpack(">I", self.d[8:12])[0]
+        if not 1 <= n <= 64 or 0x30 + n * 0x20 > len(self.d):
+            raise ValueError(f"{name} : en-tête invalide (fichier chiffré, tronqué ou d'un autre type)")
         self.blocks = {}
         for i in range(n):
             t, size, _, count, off = struct.unpack(">IIIIQ", self.d[0x30 + i * 0x20:0x30 + i * 0x20 + 24])
+            if off + count * (size + 16) > len(self.d):
+                raise ValueError(f"{name} : fichier tronqué (bloc {t:#x} dépasse la fin du fichier)")
             self.blocks[t] = (size, count, off)
 
     def entry(self, t: int, k: int = 0) -> int:
@@ -87,6 +94,13 @@ class PS4TrophySet:
         self.folder = folder
         self.title = DatFile(os.path.join(folder, "TRPTITLE.DAT"))
         self.trans = DatFile(os.path.join(folder, "TRPTRANS.DAT"))
+        for f, need in ((self.title, (0x2, 0x200, 0x300, 0x500, 0x600, 0x700, 0x800)), (self.trans, (0x2, 0x100, 0x200))):
+            miss = [hex(t) for t in need if t not in f.blocks]
+            if miss:
+                raise ValueError(f"{os.path.basename(f.path)} : blocs manquants {', '.join(miss)} "
+                                 "(fichiers inversés, chiffrés ou d'un autre format)")
+        if self.title.blocks[0x500][1] != self.title.blocks[0x800][1]:
+            raise ValueError("TRPTITLE.DAT : nombre de trophées incohérent entre les blocs 0x500 et 0x800")
         o = self.title.entry(0x300)
         self.np_id = bytes(self.title.d[o:o + 16]).split(b"\0")[0].decode()
         o = self.title.entry(0x200)

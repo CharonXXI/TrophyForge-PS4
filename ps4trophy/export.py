@@ -19,7 +19,7 @@ import zipfile
 from .db import check_counts, sync_db
 from .trp import PS4TrophySet
 
-APP_VERSION = "1.0-exp"
+APP_VERSION = "1.0-dev"
 SET_FILES = ("TRPTITLE.DAT", "TRPTRANS.DAT")
 
 
@@ -63,6 +63,18 @@ def export(view, out_dir: str, with_db: bool = True, account: int | None = None,
         if not os.path.isfile(p) or os.path.getsize(p) == 0:
             raise ExportError(f"Fichier d'origine absent ou vide : {p}")
     before = {k: sha256(p) for k, p in src.items()}
+
+    if _inside(out_dir, view.set_dir):
+        raise ExportError("Le dossier de sortie est à l'intérieur du dossier du jeu d'origine : choisis un autre "
+                          "dossier (sinon le dossier du jeu serait pollué et Apollo pourrait importer le surplus).")
+    need = 3 * sum(os.path.getsize(p) for p in src.values()) + (1 << 20)
+    try:
+        free = shutil.disk_usage(out_dir).free
+    except OSError:
+        free = None
+    if free is not None and free < need:
+        raise ExportError(f"Espace disque insuffisant dans {out_dir} ({free // 1024} Ko libres, "
+                          f"{need // 1024} Ko nécessaires).")
 
     name = os.path.basename(os.path.normpath(view.set_dir))
     stamp = (now or dt.datetime.now()).strftime("%Y-%m-%d_%H%M%S")
@@ -128,11 +140,19 @@ def export(view, out_dir: str, with_db: bool = True, account: int | None = None,
         os.replace(tmp, final)
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            intact = {k: sha256(p) for k, p in src.items()} == before
+        except OSError:
+            intact = False
+        note = "" if intact else "\n\n⚠ Les fichiers d'origine ne sont plus identiques : vérifie-les avant tout."
         if isinstance(e, ExportError):
-            raise
+            raise ExportError(str(e) + note) from e
+        if isinstance(e, PermissionError):
+            raise ExportError(f"Droits insuffisants pour écrire dans {out_dir}." + note) from e
         if isinstance(e, OSError):
-            raise ExportError(f"Écriture impossible ({e.strerror or e}) : vérifie les droits et l'espace disque.") from e
-        raise ExportError(f"Erreur pendant la génération : {e}") from e
+            raise ExportError(f"Écriture impossible ({e.strerror or e}) : vérifie les droits et l'espace disque."
+                              + note) from e
+        raise ExportError(f"Erreur pendant la génération : {e}" + note) from e
 
     zpath = final + ".zip"
     ztmp = zpath + ".en_cours"
