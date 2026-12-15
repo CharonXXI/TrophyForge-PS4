@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-14, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-15, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, label: windows-x64 }
-          - { os: macos-14, label: macos-arm64 }       # compilé sur la plus ancienne image disponible
+          - { os: macos-15, label: macos-arm64 }       # compilé sur la plus ancienne image disponible (macos-14 retirée)
           - { os: ubuntu-latest, label: linux-x64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -91,7 +91,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, label: macos-arm64 }
           - { os: macos-15, label: macos-arm64 }
           - { os: macos-latest, label: macos-arm64 }
           - { os: windows-latest, label: windows-x64 }
