@@ -1,6 +1,8 @@
 # Changelog — TrophyForge PS4 Diagnostic
 
-## Non publié — corrections issues de la relecture Codex (discussion 001)
+## 1.0.0-alpha.3 — corrections issues de la relecture croisée Claude ↔ Codex (discussion 001 à 007)
+
+- Validée sur les sources par Codex (message 007) : 96 tests, scénarios WAL, liens symboliques, doublons, verrou.
 
 - Diagnostic : l'empreinte d'une base inclut l'état de `-wal` et `-journal` (création, modification,
   disparition). Une transaction validée dans le WAL rend le résultat périmé et bloque l'export.
@@ -25,7 +27,6 @@
 - Nouvelle sélection explicite du même fichier : l'état à réception est relevé de nouveau.
 - Base verrouillée par un autre programme : message clair, ancien résultat effacé, reprise possible.
 - Tests de l'interface : tout dialogue inattendu fait échouer le test avec son texte (plus de blocage).
-- La build alpha.2 déjà distribuée n'a pas ces corrections.
 
 ## 1.0.0-alpha.2 — première distribution expérimentale privée (macOS arm64)
 
