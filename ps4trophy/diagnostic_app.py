@@ -89,9 +89,10 @@ def file_state(path: str | None):
     (-shm est exclu : il change à la simple lecture, sans changer les données.)"""
     if not path or not os.path.isfile(path):
         return None
-    side = tuple((suf, _one_state(path + suf) if os.path.isfile(path + suf) else None)
+    real = os.path.realpath(path)  # lien symbolique : les compagnons sont à côté de la cible
+    side = tuple((suf, _one_state(real + suf) if os.path.isfile(real + suf) else None)
                  for suf in ("-wal", "-journal"))
-    return (os.path.realpath(path),) + _one_state(path) + (side,)
+    return (real,) + _one_state(real) + (side,)
 
 
 def quick_facts(path: str) -> str:
@@ -367,6 +368,8 @@ class DiagnosticWindow(QMainWindow):
         if not path:
             return  # sélecteur annulé : rien ne change, le résultat est conservé
         if self.paths[key] and os.path.realpath(self.paths[key]) == os.path.realpath(path):
+            # sélection explicite du même fichier : nouvel état à réception, relevé AVANT la carte (quick_facts)
+            self.reception[key] = D.reception_state(path)
             self._refresh_card(key)  # même fichier : les empreintes disent si le résultat reste valable
             if self.result_key is not None and not self.result_is_current():
                 self.invalidate_results()
@@ -443,6 +446,9 @@ class DiagnosticWindow(QMainWindow):
             hint = "Ce fichier n'est pas une base SQLite."
         elif isinstance(e, FileNotFoundError):
             hint = "Le fichier est introuvable (déplacé ou supprimé ?)."
+        elif e.__class__.__name__ == "OperationalError" and "locked" in str(e).lower():
+            hint = ("La base est verrouillée par un autre programme qui est en train d'y écrire. Fermez ce "
+                    "programme (ou attendez la fin de son écriture), puis relancez l'analyse.")
         elif e.__class__.__name__ in ("DatabaseError", "OperationalError"):
             hint = "Le fichier est endommagé, incomplet ou verrouillé (copie interrompue ?)."
         else:

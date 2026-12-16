@@ -32,8 +32,9 @@ def reception_state(db_path: str) -> dict:
     """État d'une base À RÉCEPTION, relevé AVANT toute connexion SQLite (une connexion peut créer -wal/-shm).
     `completude` : « complete » (pas de WAL), « wal_fourni », ou « indeterminee » (en-tête WAL sans -wal :
     des transactions validées ont pu rester dans un -wal non transmis)."""
-    wal = header_wal(db_path)
-    side = {suf: os.path.isfile(db_path + suf) for suf in ("-wal", "-shm", "-journal")}
+    real = os.path.realpath(db_path)  # compagnons à côté de la cible d'un lien symbolique
+    wal = header_wal(real)
+    side = {suf: os.path.isfile(real + suf) for suf in ("-wal", "-shm", "-journal")}
     if not wal:
         comp = "complete"
     elif side["-wal"]:
@@ -48,15 +49,18 @@ def connect_ro(db_path: str) -> sqlite3.Connection:
     Base en mode WAL sans aucun compagnon : ouverture `immutable`, pour ne pas créer -wal/-shm à côté
     du fichier (il n'y a alors aucun WAL à lire)."""
     from pathlib import Path
-    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
-    if header_wal(db_path) and not any(os.path.exists(db_path + s) for s in ("-wal", "-shm")):
+    real = os.path.realpath(db_path)  # même fichier que celui que SQLite ouvrira (liens symboliques suivis)
+    uri = Path(real).as_uri() + "?mode=ro"
+    if header_wal(real) and not any(os.path.exists(real + s) for s in ("-wal", "-shm")):
         uri += "&immutable=1"
     return sqlite3.connect(uri, uri=True)
 
 
 def sidecars(db_path: str) -> dict:
-    """Fichiers compagnons SQLite présents à côté de la base (-wal, -shm, -journal)."""
-    return {suf: db_path + suf for suf in ("-wal", "-shm", "-journal") if os.path.exists(db_path + suf)}
+    """Fichiers compagnons SQLite présents à côté de la base (-wal, -shm, -journal). Cherchés à côté du
+    fichier RÉEL : SQLite suit les liens symboliques, ses compagnons portent le nom de la cible."""
+    real = os.path.realpath(db_path)
+    return {suf: real + suf for suf in ("-wal", "-shm", "-journal") if os.path.exists(real + suf)}
 
 
 def snapshot(src: str, dst: str) -> str:

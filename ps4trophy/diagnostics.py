@@ -112,7 +112,7 @@ def inspect_database(path: str, reception: dict | None = None) -> dict:
         # instantané, WAL compris, même si la base change pendant l'analyse
         c.execute("BEGIN")
         info = {"fichier": os.path.basename(path), "sha256": compute_sha256(path), "taille": os.path.getsize(path),
-                "compagnons": sorted(suf for suf in ("-wal", "-journal") if os.path.isfile(path + suf)),
+                "compagnons": sorted(suf for suf in ("-wal", "-journal") if os.path.isfile(os.path.realpath(path) + suf)),
                 "pragmas": {p: _pragma(c, p) for p in PRAGMAS}}
         tables = [t for t, in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         info["tables"] = {t: c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}

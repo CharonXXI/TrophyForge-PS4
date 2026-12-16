@@ -19,6 +19,12 @@
   créer `-wal`/`-shm` à côté du fichier (constaté par Codex dès la sélection du fichier).
 - Un jeu touché seulement par une clé ambiguë est classé « comparaison partielle », plus « inchangé ».
 - Test des images : cache isolé dans un dossier temporaire.
+- Relecture Codex 005 : liens symboliques. Les compagnons (`-wal`, `-shm`, `-journal`) sont cherchés à côté
+  du fichier RÉEL, comme le fait SQLite (lecture, instantané, empreintes du Diagnostic et de l'éditeur).
+  Avant, un lien vers une base en WAL actif pouvait être lu en `immutable` et perdre les transactions.
+- Nouvelle sélection explicite du même fichier : l'état à réception est relevé de nouveau.
+- Base verrouillée par un autre programme : message clair, ancien résultat effacé, reprise possible.
+- Tests de l'interface : tout dialogue inattendu fait échouer le test avec son texte (plus de blocage).
 - La build alpha.2 déjà distribuée n'a pas ces corrections.
 
 ## 1.0.0-alpha.2 — première distribution expérimentale privée (macOS arm64)

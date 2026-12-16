@@ -20,6 +20,19 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def dialogue_inattendu(monkeypatch):
+    """Hors écran, un dialogue modal bloquerait la suite de tests : tout dialogue non prévu fait échouer
+    le test avec son texte. Les tests qui attendent un dialogue installent leur propre interception."""
+    from PySide6.QtWidgets import QMessageBox
+
+    def boom(*a, **k):
+        texte = next((x for x in a if isinstance(x, str) and x not in ("Trophy Forge PS4 Diagnostic",)), "")
+        raise AssertionError(f"Dialogue inattendu : {texte}")
+    for name in ("warning", "critical", "information", "question"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(boom))
+
+
 @pytest.fixture
 def two(tmp_path):
     d = tmp_path / "dossier accentué é"
@@ -398,3 +411,114 @@ def test_ligne_de_commande_ne_cree_pas_de_compagnons(two):
                        text=True, encoding="utf-8")
     assert r.returncode in (0, 1, 2), r.stderr
     assert _companions(a) == []
+
+
+# ---------------------------------------------------------------- relecture Codex (message 005)
+def _marker_title(info):
+    return sorted(g["titre"] for g in info["jeux"].values())
+
+
+def test_lien_symbolique_meme_resultat_que_la_cible(app, two, tmp_path):
+    """Lien symbolique vers une base en WAL actif : mêmes lectures, mêmes instantanés et empreinte qui change,
+    par le chemin direct comme par le lien."""
+    from ps4trophy import diagnostics as D
+    from ps4trophy.db import snapshot
+    from ps4trophy.diagnostic_app import file_state
+    d = tmp_path / "liens"
+    d.mkdir()
+    main = str(d / "main.db")
+    shutil.copy(two[0], main)
+    alias = str(d / "alias.db")
+    os.symlink(main, alias)
+    c = sqlite3.connect(main)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    avant = file_state(alias)
+    c.execute("UPDATE tbl_trophy_title SET title='MARQUEUR'")
+    c.commit()
+    try:
+        assert file_state(alias) != avant  # le -wal de la cible compte dans l'empreinte du lien
+        assert D.reception_state(alias) == D.reception_state(main)
+        ia, im = D.inspect_database(alias), D.inspect_database(main)
+        assert _marker_title(ia) == _marker_title(im) == ["MARQUEUR"]
+        for src, dst in ((main, str(tmp_path / "s1.db")), (alias, str(tmp_path / "s2.db"))):
+            assert snapshot(src, dst) == "ok"
+            k = sqlite3.connect(dst)
+            assert k.execute("SELECT title FROM tbl_trophy_title").fetchone()[0] == "MARQUEUR"
+            k.close()
+        r = D.compare_databases(main, alias)  # aucun faux écart entre les deux chemins
+        assert not r["trophees_perdus"] and not r["trophees_gagnes"] and not r["champs_jeux_modifies"]
+    finally:
+        c.close()
+
+
+def test_lien_symbolique_sauvegarde_editeur(tmp_path):
+    """Même cas côté éditeur : la sauvegarde générée par le lien contient la transaction du WAL."""
+    from ps4trophy.export import export
+    from ps4trophy.view import PS4View
+    src = os.path.join(os.path.dirname(__file__), "..", "exemples", "A_Way_Out_NPWR13087_00", "4_export_apres_import")
+    root = tmp_path / "jeu"
+    shutil.copytree(src, root / "NPWR13087_00")
+    real_db = str(tmp_path / "vraie_base.db")
+    shutil.move(str(root / "NPWR13087_00" / "trophy_local.db"), real_db)
+    os.symlink(real_db, str(root / "trophy_local.db"))
+    c = sqlite3.connect(real_db)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("UPDATE tbl_trophy_title SET title='MARQUEUR'")
+    c.commit()
+    try:
+        v = PS4View(str(root / "NPWR13087_00"), str(root / "trophy_local.db"))
+        r = export(v, str(tmp_path), with_db=True)
+        assert r["statut"] == "ok" and r["originaux_intacts"]
+        for part in ("sauvegarde", "a_importer"):
+            k = sqlite3.connect(os.path.join(r["dossier"], part, "trophy_local.db"))
+            assert k.execute("SELECT title FROM tbl_trophy_title").fetchone()[0] == "MARQUEUR"
+            k.close()
+        m = json.load(open(os.path.join(r["dossier"], "manifest.json"), encoding="utf-8"))
+        assert "trophy_local.db-wal" in m["originaux_sha256"]
+    finally:
+        c.close()
+
+
+def test_reselection_releve_le_nouvel_etat(app, two):
+    """WAL présent à la 1re sélection, disparu avant la 2e sélection explicite du même chemin : l'analyse
+    utilise l'état relevé à la 2e sélection."""
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    a, b = two
+    _wal_mode(b)
+    c = sqlite3.connect(b)
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("UPDATE tbl_trophy_title SET title='X'")
+    c.commit()
+    w = DiagnosticWindow()
+    w.pick("ref", a)
+    w.pick("cmp", b)
+    assert w.reception["cmp"]["completude"] == "wal_fourni"
+    c.close()  # checkpoint : le -wal disparaît
+    assert not os.path.exists(b + "-wal")
+    w.pick("cmp", b)  # nouvelle sélection explicite du même chemin
+    assert w.reception["cmp"]["completude"] == "indeterminee"
+    w.compare()
+    assert w.public["wal_at_reception"]["after"]["completeness"] == "undetermined"
+
+
+def test_base_verrouillee_message_clair_puis_reprise(app, two, monkeypatch):
+    """Base verrouillée par un autre programme : message clair, aucun ancien résultat conservé, puis
+    nouvelle analyse réussie après libération du verrou."""
+    from ps4trophy import diagnostic_app as M
+    a, b = two
+    w = _win(app, a, b)  # un résultat valide existe
+    seen = []
+    monkeypatch.setattr(M.QMessageBox, "warning", staticmethod(lambda *x, **k: seen.append(x[2]) or 0))
+    lock = sqlite3.connect(b, timeout=0)
+    lock.execute("BEGIN EXCLUSIVE")  # verrou exclusif (mode journal classique) : toute lecture est refusée
+    try:
+        w.compare()
+        assert seen and "verrouillée par un autre programme" in seen[-1]
+        _assert_invalid(w)
+    finally:
+        lock.rollback()
+        lock.close()
+    w.compare()
+    assert w.public is not None and w.exports_enabled() and w.result_is_current()
