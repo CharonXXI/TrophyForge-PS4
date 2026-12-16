@@ -280,3 +280,63 @@ def test_provenance_dans_les_rapports(app, two, tmp_path):
     rep = json.load(open(w.export("anonymise", str(tmp_path / "r.json")), encoding="utf-8"))
     assert rep["application"] == "TrophyForge Diagnostic" and rep["application_version"] == DIAGNOSTIC_VERSION
     assert rep["format_version"] == REPORT_FORMAT_VERSION and rep["build_commit"]
+
+
+# ---------------------------------------------------------------- relecture Codex (message 001, §2) : WAL
+def _wal_mode(p):
+    c = sqlite3.connect(p)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.close()  # dernière connexion : le WAL est vidé et supprimé, l'en-tête reste en mode WAL
+
+
+@pytest.mark.parametrize("cote", ["ref", "cmp"])
+def test_export_refuse_apres_transaction_wal(app, two, cote):
+    """Analyse, puis transaction validée dans le WAL (fichier principal inchangé) : le rapport est périmé."""
+    a, b = two
+    _wal_mode(a), _wal_mode(b)
+    w = _win(app, a, b)
+    p = {"ref": a, "cmp": b}[cote]
+    main = _sha(p)
+    c = sqlite3.connect(p)
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("UPDATE tbl_trophy_title SET title='MARQUEUR_FICTIF'")
+    c.commit()
+    try:
+        assert _sha(p) == main and os.path.exists(p + "-wal")
+        assert not w.result_is_current()
+        assert w.export("anonymise", "/nonexistent/x.txt") is None
+        _assert_invalid(w)
+    finally:
+        c.close()
+
+
+def test_disparition_du_wal_invalide(app, two):
+    """Le -wal existait à l'analyse puis disparaît (checkpoint) : l'état a changé, le résultat aussi."""
+    a, b = two
+    _wal_mode(b)
+    c = sqlite3.connect(b)
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("UPDATE tbl_trophy_title SET title='X'")
+    c.commit()
+    w = _win(app, a, b)
+    c.close()  # checkpoint + suppression du -wal
+    assert not os.path.exists(b + "-wal") and not w.result_is_current()
+
+
+def test_compteurs_meme_instantane_que_donnees(tmp_path):
+    """Les compteurs sont lus dans la même transaction que les données (plus de seconde connexion)."""
+    from ps4trophy import diagnostics as D
+    p = str(tmp_path / "x.db")
+    shutil.copy(os.path.join(EX, "trophy_local.db"), p)
+    calls = []
+    real = D.check_counts
+
+    def spy(path, conn=None):
+        calls.append(conn)
+        return real(path, conn=conn)
+    D.check_counts = spy
+    try:
+        D.inspect_database(p)
+    finally:
+        D.check_counts = real
+    assert calls and all(c is not None for c in calls)

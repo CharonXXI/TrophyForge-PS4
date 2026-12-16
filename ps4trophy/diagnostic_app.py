@@ -70,15 +70,26 @@ ALERT_TEXT = {
     "COUNTERS_INCONSISTENT": "Dans la base comparée, des compteurs ne correspondent pas aux trophées marqués obtenus.",
     "SQLITE_INTEGRITY_ERROR": "SQLite signale un défaut de structure dans la base comparée.",
     "SCHEMA_CHANGED": "Des tables ou des colonnes diffèrent entre les deux bases.",
+    "AMBIGUOUS_KEYS": "Certaines clés stables (jeu, ou jeu + trophée) apparaissent plusieurs fois : ces éléments "
+                      "sont exclus des conclusions de gain ou de perte.",
 }
 
 
+def _one_state(path: str):
+    st = os.stat(path)
+    return (st.st_size, st.st_mtime_ns, D.compute_sha256(path))
+
+
 def file_state(path: str | None):
-    """Empreinte d'un fichier sélectionné (chemin réel, taille, date, SHA-256) ; None si absent."""
+    """Empreinte d'une base sélectionnée : chemin réel, taille, date, SHA-256 du fichier principal, plus
+    l'état de ses compagnons -wal et -journal (création, modification, disparition). Une transaction validée
+    dans le WAL change le contenu de la base sans toucher au fichier principal. None si absente.
+    (-shm est exclu : il change à la simple lecture, sans changer les données.)"""
     if not path or not os.path.isfile(path):
         return None
-    st = os.stat(path)
-    return (os.path.realpath(path), st.st_size, st.st_mtime_ns, D.compute_sha256(path))
+    side = tuple((suf, _one_state(path + suf) if os.path.isfile(path + suf) else None)
+                 for suf in ("-wal", "-journal"))
+    return (os.path.realpath(path),) + _one_state(path) + (side,)
 
 
 def quick_facts(path: str) -> str:

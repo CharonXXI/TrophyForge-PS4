@@ -31,7 +31,7 @@ import tempfile
 import zipfile
 
 from . import __version__
-from .db import check_counts, sync_db
+from .db import check_counts, settle, sidecars, snapshot, sync_db
 from .trp import PS4TrophySet
 
 APP_VERSION = __version__
@@ -110,9 +110,20 @@ def _publish(tmp: str, out_dir: str, base: str) -> str:
             raise ExportError("Impossible de trouver un nom de dossier libre.")
 
 
+def _fingerprints(src) -> dict:
+    """Empreintes des originaux, compagnons SQLite compris (-wal, -journal) : une transaction validée
+    dans le WAL change l'état de la base sans changer le fichier principal."""
+    out = {k: sha256(p) for k, p in src.items()}
+    if "trophy_local.db" in src:
+        for suf, p in sidecars(src["trophy_local.db"]).items():
+            if suf != "-shm":  # mémoire partagée : change à la simple lecture, sans changer les données
+                out["trophy_local.db" + suf] = sha256(p)
+    return out
+
+
 def _check_originals(src, before) -> bool:
     try:
-        return {k: sha256(p) for k, p in src.items()} == before
+        return _fingerprints(src) == before
     except OSError:
         return False
 
@@ -130,7 +141,7 @@ def export(view, out_dir: str, with_db: bool = False, account: int | None = None
     if _inside(out_dir, view.set_dir):
         raise ExportError("Le dossier de sortie est à l'intérieur du dossier du jeu d'origine : choisis un autre "
                           "dossier (sinon le dossier du jeu serait pollué et Apollo pourrait importer le surplus).")
-    before = {k: sha256(p) for k, p in src.items()}
+    before = _fingerprints(src)
     need = 3 * sum(os.path.getsize(p) for p in src.values()) + (1 << 20)
     try:
         free = shutil.disk_usage(out_dir).free
@@ -152,8 +163,8 @@ def export(view, out_dir: str, with_db: bool = False, account: int | None = None
         os.makedirs(os.path.join(bak, name))
         for f in SET_FILES:
             shutil.copy2(src[f], os.path.join(bak, name, f))
-        if "trophy_local.db" in src:
-            shutil.copy2(src["trophy_local.db"], os.path.join(bak, "trophy_local.db"))
+        if "trophy_local.db" in src:  # instantané cohérent : transactions validées du WAL comprises
+            snapshot(src["trophy_local.db"], os.path.join(bak, "trophy_local.db"))
         # 2) set modifié, toujours reconstruit depuis les originaux, puis relu
         built = view.build()
         if account is not None:
@@ -165,10 +176,13 @@ def export(view, out_dir: str, with_db: bool = False, account: int | None = None
         report = {}
         if with_db:
             db_out = os.path.join(imp, "trophy_local.db")
-            shutil.copy2(src["trophy_local.db"], db_out)
+            shutil.copy2(os.path.join(bak, "trophy_local.db"), db_out)  # dérivée de l'instantané
             report = sync_db(db_out, built)
             report["textes"] = view.write_texts(db_out)
             report["ecarts_autres_jeux"] = check_counts(db_out)
+            settle(db_out)
+            if sidecars(db_out):
+                raise ExportError("Contrôle échoué : la base générée n'est pas un fichier unique (-wal/-shm).")
         # 4) avertissement, mode d'emploi, manifeste
         with open(os.path.join(tmp, "ARCHIVE_PRIVEE.txt"), "w", encoding="utf-8") as f:
             f.write(PRIVATE_NOTICE)

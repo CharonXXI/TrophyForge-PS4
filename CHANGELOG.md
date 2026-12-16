@@ -1,5 +1,18 @@
 # Changelog — TrophyForge PS4 Diagnostic
 
+## Non publié — corrections issues de la relecture Codex (discussion 001)
+
+- Diagnostic : l'empreinte d'une base inclut l'état de `-wal` et `-journal` (création, modification,
+  disparition). Une transaction validée dans le WAL rend le résultat périmé et bloque l'export.
+- Diagnostic : toutes les lectures d'une base (compteurs compris) se font dans une seule transaction,
+  donc sur le même instantané.
+- Diagnostic : les clés stables en double (jeu, ou jeu + trophée) sont signalées (`AMBIGUOUS_KEYS`,
+  `ambiguous_keys`) et exclues des conclusions de gain ou de perte.
+- Éditeur : la sauvegarde de `trophy_local.db` est un instantané SQLite cohérent (`Connection.backup`),
+  transactions du WAL comprises ; la base expérimentale en est dérivée ; aucun `-wal`/`-shm` ne reste dans
+  l'archive ; le contrôle des originaux couvre aussi `-wal`/`-journal`.
+- La build alpha.2 déjà distribuée n'a pas ces corrections.
+
 ## 1.0.0-alpha.2 — première distribution expérimentale privée (macOS arm64)
 
 - Validation humaine : MacBook Pro M1, macOS 26.6 (comparaison B → C conforme).

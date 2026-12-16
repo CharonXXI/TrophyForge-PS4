@@ -25,6 +25,14 @@ def _setup(tmp_path, folder="mes trophées"):
     return v, root, {str(f): sha256(str(f)) for f in files}
 
 
+def _dump(p):
+    c = sqlite3.connect(p)
+    try:
+        return list(c.iterdump())
+    finally:
+        c.close()
+
+
 def _unchanged(h):
     return all(sha256(p) == s for p, s in h.items())
 
@@ -42,7 +50,8 @@ def test_originaux_intacts(tmp_path, where):
               "sauvegarde/NPWR13087_00/TRPTITLE.DAT", "sauvegarde/trophy_local.db",
               "manifest.json", "LISEZMOI.txt", "ARCHIVE_PRIVEE.txt"):
         assert f"{base}/{f}" in names, f
-    assert sha256(os.path.join(r["dossier"], "sauvegarde", "trophy_local.db")) == h[str(root / "trophy_local.db")]
+    # instantané SQLite : même contenu logique (l'empreinte du fichier peut différer)
+    assert _dump(os.path.join(r["dossier"], "sauvegarde", "trophy_local.db")) == _dump(str(root / "trophy_local.db"))
     c = sqlite3.connect(os.path.join(r["dossier"], "a_importer", "trophy_local.db"))
     assert c.execute("SELECT unlocked FROM tbl_trophy_flag WHERE trophyid=3").fetchone()[0] == 1
     c.close()
@@ -262,3 +271,67 @@ def test_dossier_identique_au_set_par_identite(tmp_path, monkeypatch):
                         lambda a, b: True if os.path.realpath(a) == str(alias) else real_same(a, b))
     with pytest.raises(ExportError, match="intérieur du dossier du jeu"):
         export(v, str(alias))
+
+
+class _Conn(sqlite3.Connection):
+    main_before = None
+
+
+def _wal_commit(db, title="MARQUEUR_FICTIF"):
+    """Transaction validée qui reste dans le WAL : le fichier principal ne change pas."""
+    c = _Conn(db)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.main_before = sha256(db)  # après le passage en WAL (qui réécrit l'en-tête)
+    c.execute("UPDATE tbl_trophy_title SET title=? WHERE trophy_title_id='NPWR13087_00'", (title,))
+    c.commit()
+    return c  # garder ouverte : le WAL n'est pas reversé dans la base
+
+
+@pytest.mark.parametrize("with_db", [False, True])
+def test_sauvegarde_inclut_transactions_wal(tmp_path, with_db):
+    """Cas de Codex (message 001, §1) : la sauvegarde doit contenir une transaction validée restée dans le WAL."""
+    v, root, _ = _setup(tmp_path)
+    db = str(root / "trophy_local.db")
+    c = _wal_commit(db)
+    try:
+        assert sha256(db) == c.main_before and os.path.exists(db + "-wal")
+        v = PS4View(str(root / "NPWR13087_00"), db)
+        v.set_time(3, WHEN)
+        assert v.title == "MARQUEUR_FICTIF"
+        r = export(v, str(tmp_path), with_db=with_db)
+        assert r["statut"] == "ok" and r["originaux_intacts"]
+        for part in ["sauvegarde"] + (["a_importer"] if with_db else []):
+            out = os.path.join(r["dossier"], part, "trophy_local.db")
+            assert not [f for f in os.listdir(os.path.dirname(out)) if f.startswith("trophy_local.db-")]
+            k = sqlite3.connect(out)
+            assert k.execute("SELECT title FROM tbl_trophy_title WHERE trophy_title_id='NPWR13087_00'"
+                             ).fetchone()[0] == "MARQUEUR_FICTIF"
+            assert k.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            k.close()
+        import json
+        m = json.load(open(os.path.join(r["dossier"], "manifest.json"), encoding="utf-8"))
+        assert "trophy_local.db-wal" in m["originaux_sha256"]
+    finally:
+        c.close()
+
+
+def test_wal_modifie_pendant_generation_detecte(tmp_path):
+    """Une transaction validée dans le WAL pendant la génération change les originaux : détectée."""
+    import ps4trophy.export as E
+    v, root, _ = _setup(tmp_path)
+    db = str(root / "trophy_local.db")
+    c = _wal_commit(db, "AVANT")
+    orig = E.readme
+
+    def sneaky(*a, **k):
+        c.execute("UPDATE tbl_trophy_title SET title='PENDANT' WHERE trophy_title_id='NPWR13087_00'")
+        c.commit()
+        return orig(*a, **k)
+    try:
+        E.readme = sneaky
+        with pytest.raises(ExportError):
+            export(v, str(tmp_path))
+    finally:
+        E.readme = orig
+        c.close()

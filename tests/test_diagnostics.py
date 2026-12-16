@@ -268,3 +268,50 @@ def test_invariants_format_3(bases, tmp_path):
                     + d["games_unchanged"]) == len(set(lib["details"]["titres"]))
             assert d["games_with_any_changes"] == (d["games_with_both_changes"] + d["games_with_metadata_only"]
                                                     + d["games_with_trophy_changes_only"])
+
+
+# ---------------------------------------------------------------- relecture Codex (message 001, §3) : doublons
+def _dup(src, dst, trophyid=3, unlocked=0):
+    """Ajoute une seconde ligne pour le même couple (jeu, trophée) : la base réelle n'a pas de contrainte
+    d'unicité sur ce couple (seulement sur id)."""
+    shutil.copy(src, dst)
+    c = sqlite3.connect(dst)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(tbl_trophy_flag)")]
+    sel = ", ".join("(SELECT MAX(id)+1 FROM tbl_trophy_flag)" if x == "id" else (str(unlocked) if x == "unlocked" else x)
+                    for x in cols)
+    c.execute(f"INSERT INTO tbl_trophy_flag ({', '.join(cols)}) SELECT {sel} FROM tbl_trophy_flag WHERE trophyid=?",
+              (trophyid,))
+    c.commit()
+    c.close()
+
+
+def test_doublon_signale_et_exclu_des_conclusions(bases):
+    a, tmp = bases
+    b = str(tmp / "doublon.db")
+    _dup(a, b)  # la ligne en double dit « non obtenu » : sans protection, ce serait une fausse perte
+    info = inspect_database(b)
+    assert info["cles_ambigues"]["trophees"] == [("NPWR13087_00", 3)]
+    r = compare_databases(a, b)
+    assert ("NPWR13087_00", 3) not in r["trophees_perdus"] and ("NPWR13087_00", 3) not in r["trophees_gagnes"]
+    assert "AMBIGUOUS_KEYS" in r["alertes"] and "DATA_LOSS_DETECTED" not in r["alertes"]
+    pub = anonymize_report(r)
+    assert pub["ambiguous_keys"] == {"trophies": 1, "games": 0}
+    from ps4trophy.diagnostics import summary
+    assert any("clé ambiguë" in t for _lvl, t in summary(pub))
+    r2 = compare_databases(b, a)  # dans l'autre sens aussi
+    assert "AMBIGUOUS_KEYS" in r2["alertes"] and not r2["trophees_gagnes"]
+
+
+def test_doublon_de_jeu_signale(bases):
+    a, tmp = bases
+    b = str(tmp / "jeu_double.db")
+    shutil.copy(a, b)
+    c = sqlite3.connect(b)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(tbl_trophy_title)")]
+    sel = ", ".join("(SELECT MAX(id)+1 FROM tbl_trophy_title)" if x == "id" else x for x in cols)
+    c.execute(f"INSERT INTO tbl_trophy_title ({', '.join(cols)}) SELECT {sel} FROM tbl_trophy_title LIMIT 1")
+    c.commit()
+    c.close()
+    r = compare_databases(a, b)
+    assert r["cles_ambigues"]["jeux"] and "AMBIGUOUS_KEYS" in r["alertes"]
+    assert not set(r["cles_ambigues"]["jeux"]) & set(r["jeux_renumerotes"])

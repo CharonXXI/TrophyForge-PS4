@@ -11,6 +11,7 @@ les deux. Ne pas toucher à trophy_net.db (copie des données du PSN, réécrite
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 
 from .trp import PS4TrophySet, from_ts
@@ -22,6 +23,45 @@ def connect_ro(db_path: str) -> sqlite3.Connection:
     """Ouvre une base en lecture seule : la lecture ne peut jamais modifier le fichier d'origine."""
     from pathlib import Path
     return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
+
+
+def sidecars(db_path: str) -> dict:
+    """Fichiers compagnons SQLite présents à côté de la base (-wal, -shm, -journal)."""
+    return {suf: db_path + suf for suf in ("-wal", "-shm", "-journal") if os.path.exists(db_path + suf)}
+
+
+def snapshot(src: str, dst: str) -> str:
+    """Instantané cohérent de la base, transactions validées du WAL comprises (Connection.backup depuis
+    une connexion en lecture seule). Le fichier produit est autonome : aucun -wal ni -shm à côté.
+    Son empreinte peut différer de celle du fichier d'origine : on vérifie le contenu, pas l'octet."""
+    with open(src, "rb") as f:
+        wal = f.read(20)[18:20] == b"\x02\x02"  # en-tête SQLite : base en mode WAL ?
+    s = connect_ro(src)
+    d = sqlite3.connect(dst)
+    try:
+        s.backup(d)
+        # même mode de journal que l'original (l'en-tête le note) ; en WAL, la fermeture vide et supprime le -wal
+        d.execute("PRAGMA journal_mode=" + ("WAL" if wal else "DELETE"))
+        ok = d.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        d.close()
+        s.close()
+    if ok != "ok":
+        raise sqlite3.DatabaseError(f"Instantané incohérent : {ok}")
+    left = sidecars(dst)
+    if left:
+        raise sqlite3.DatabaseError("Instantané non autonome : " + ", ".join(left))
+    return ok
+
+
+def settle(db_path: str) -> None:
+    """Reverse le WAL dans la base et ferme proprement (dernière connexion en écriture : SQLite supprime
+    alors -wal et -shm). Les connexions en lecture seule ne peuvent pas le faire elles-mêmes."""
+    c = sqlite3.connect(db_path)
+    try:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        c.close()
 
 
 def iso(d) -> str:
@@ -68,6 +108,7 @@ def sync_db(db_path: str, ts: PS4TrophySet) -> dict:
                       "WHERE trophy_title_id=?", (iso(last[0]), iso(last[1]), ts.np_id))
         c.commit()
         ok = c.execute("PRAGMA integrity_check").fetchone()[0]
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return {"jeu": ts.np_id, "progression": ts.progress(), "obtenus": n, "integrite": ok}
     finally:
         c.close()
@@ -76,11 +117,12 @@ def sync_db(db_path: str, ts: PS4TrophySet) -> dict:
 POINTS = {1: 0, 2: 90, 3: 30, 4: 15}
 
 
-def check_counts(db_path: str) -> list[dict]:
+def check_counts(db_path: str, conn: sqlite3.Connection | None = None) -> list[dict]:
     """Vérifie, pour chaque jeu, que les compteurs de tbl_trophy_title correspondent aux trophées
     obtenus dans tbl_trophy_flag (par type) et que la progression suit la formule aux points.
-    Renvoie la liste des écarts (vide = base cohérente). Sert à valider un import ou une modification."""
-    c = connect_ro(db_path)
+    Renvoie la liste des écarts (vide = base cohérente). Sert à valider un import ou une modification.
+    Avec `conn`, lit dans la connexion (et donc l'instantané) de l'appelant, sans la fermer."""
+    c = conn or connect_ro(db_path)
     try:
         out = []
         for tid, np_id, prog, n, *by in c.execute(
@@ -105,4 +147,5 @@ def check_counts(db_path: str) -> list[dict]:
                 out.append({"jeu": np_id, "ecarts": diff})
         return out
     finally:
-        c.close()
+        if conn is None:
+            c.close()

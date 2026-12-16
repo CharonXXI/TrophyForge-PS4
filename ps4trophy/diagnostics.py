@@ -105,7 +105,11 @@ def inspect_database(path: str) -> dict:
             raise ValueError(f"{os.path.basename(path)} n'est pas une base SQLite")
     c = connect_ro(path)
     try:
+        # une seule transaction de lecture : toutes les lectures (compteurs compris) voient le même
+        # instantané, WAL compris, même si la base change pendant l'analyse
+        c.execute("BEGIN")
         info = {"fichier": os.path.basename(path), "sha256": compute_sha256(path), "taille": os.path.getsize(path),
+                "compagnons": sorted(suf for suf in ("-wal", "-journal") if os.path.isfile(path + suf)),
                 "pragmas": {p: _pragma(c, p) for p in PRAGMAS}}
         tables = [t for t, in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         info["tables"] = {t: c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
@@ -116,21 +120,26 @@ def inspect_database(path: str) -> dict:
         if missing:
             raise IncompleteSchema("Comparaison impossible : schéma incomplet (" + ", ".join(missing) + ")")
         cols = info["colonnes"].get("tbl_trophy_title", [])
-        games = {}
+        games, dup_games = {}, set()
         for row in c.execute("SELECT * FROM tbl_trophy_title"):
             r = dict(zip(cols, row))
+            if r["trophy_title_id"] in games:
+                dup_games.add(r["trophy_title_id"])  # clé stable en double : aucune conclusion possible
             games[r["trophy_title_id"]] = {"id_interne": r["id"], "titre": r.get("title"),
                                            "compteurs": {k: r.get(k) for k in TITLE_COUNTERS},
                                            "revision": r.get("revision"),
                                            "champs": {k: v for k, v in r.items() if k not in ("id",)}}
         info["jeux"] = games
-        trophies = {}
+        trophies, dup_troph = {}, set()
         for np_id, tid, unlocked, t, grade, hidden, gid in c.execute(
                 "SELECT trophy_title_id, trophyid, unlocked, time_unlocked, grade, hidden, groupid "
                 "FROM tbl_trophy_flag"):
+            if (np_id, tid) in trophies:
+                dup_troph.add((np_id, tid))  # signalé AVANT d'écraser l'entrée : la ligne ne disparaît pas
             trophies[(np_id, tid)] = {"obtenu": bool(unlocked), "date": t if unlocked else None,
                                       "type": GRADES.get(grade, str(grade)), "cache": bool(hidden), "groupe": gid}
         info["trophees"] = trophies
+        info["cles_ambigues"] = {"jeux": sorted(dup_games), "trophees": sorted(dup_troph)}
         groups = set()
         if "tbl_trophy_group" in tables:
             gcols = info["colonnes"]["tbl_trophy_group"]
@@ -139,9 +148,9 @@ def inspect_database(path: str) -> dict:
             if key and gkey:
                 groups = {(a, b) for a, b in c.execute(f"SELECT {key}, {gkey} FROM tbl_trophy_group")}
         info["groupes"] = groups
+        info["ecarts_compteurs"] = check_counts(path, conn=c)  # même instantané que les données
     finally:
         c.close()
-    info["ecarts_compteurs"] = check_counts(path)
     info["mode"] = "lecture_seule"
     info["version_logiciel"] = __version__
     info["provenance"] = provenance()
@@ -165,14 +174,21 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
          "lignes": {t: (a["tables"].get(t), b["tables"].get(t)) for t in sorted(set(a["tables"]) | set(b["tables"]))},
          "jeux_avant": len(ga), "jeux_apres": len(gb),
          "jeux_ajoutes": sorted(set(gb) - set(ga)), "jeux_retires": sorted(set(ga) - set(gb)),
-         "jeux_renumerotes": [g for g in common if ga[g]["id_interne"] != gb[g]["id_interne"]],
+         "jeux_renumerotes": [g for g in common if ga[g]["id_interne"] != gb[g]["id_interne"]
+                              and g not in set(a.get("cles_ambigues", {}).get("jeux", []))
+                              | set(b.get("cles_ambigues", {}).get("jeux", []))],
          "trophees_avant": len(a["trophees"]), "trophees_apres": len(b["trophees"])}
     ta, tb = a["trophees"], b["trophees"]
+    amb = a.get("cles_ambigues", {"jeux": [], "trophees": []})
+    bmb = b.get("cles_ambigues", {"jeux": [], "trophees": []})
+    amb_t = set(amb["trophees"]) | set(bmb["trophees"])
+    amb_g = set(amb["jeux"]) | set(bmb["jeux"])
+    r["cles_ambigues"] = {"trophees": sorted(amb_t), "jeux": sorted(amb_g)}
     keys = set(ta) | set(tb)
     lost, gained, redated, attrs = [], [], [], []
     for k in sorted(keys):
         x, y = ta.get(k), tb.get(k)
-        if not x or not y:
+        if not x or not y or k in amb_t:  # clé en double : ni gain ni perte ne peut être conclu
             continue
         if x["obtenu"] and not y["obtenu"]:
             lost.append(k)
@@ -182,8 +198,8 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
             redated.append(k)
         if (x["type"], x["cache"], x["groupe"]) != (y["type"], y["cache"], y["groupe"]):
             attrs.append(k)
-    r["trophees_ajoutes"] = sorted(set(tb) - set(ta))
-    r["trophees_retires"] = sorted(set(ta) - set(tb))
+    r["trophees_ajoutes"] = sorted(set(tb) - set(ta) - amb_t)
+    r["trophees_retires"] = sorted(set(ta) - set(tb) - amb_t)
     r["trophees_retires_obtenus"] = [k for k in r["trophees_retires"] if ta[k]["obtenu"]]
     r["trophees_perdus"] = lost
     r["trophees_gagnes"] = gained
@@ -193,6 +209,8 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
     r["groupes_retires"] = sorted(a["groupes"] - b["groupes"])
     champs, sens = {}, {}
     for g in common:
+        if g in amb_g:
+            continue
         for col, v in ga[g]["champs"].items():
             w = gb[g]["champs"].get(col)
             if w != v:
@@ -236,6 +254,8 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
         w.append("COUNTERS_INCONSISTENT")
     if r["integrite"]["apres"] != "ok":
         w.append("SQLITE_INTEGRITY_ERROR")
+    if amb_t or amb_g:
+        w.append("AMBIGUOUS_KEYS")
     if r["structure"]["tables_ajoutees"] or r["structure"]["tables_retirees"] or r["structure"]["colonnes_modifiees"]:
         w.append("SCHEMA_CHANGED")
     r["alertes"] = w
@@ -304,6 +324,8 @@ def anonymize_report(report: dict) -> dict:
                                  for e in report["ecarts_compteurs"]["avant"]],
                "after_detail": [{"jeu": a(e["jeu"]), "champs": sorted(e["ecarts"])}
                                 for e in report["ecarts_compteurs"]["apres"]]},
+           "ambiguous_keys": {"trophies": len(report.get("cles_ambigues", {}).get("trophees", [])),
+                              "games": len(report.get("cles_ambigues", {}).get("jeux", []))},
            "structure": {"tables_added": len(report["structure"]["tables_ajoutees"]),
                          "tables_removed": len(report["structure"]["tables_retirees"]),
                          "tables_with_column_changes": len(report["structure"]["colonnes_modifiees"])},
@@ -341,6 +363,10 @@ def summary(public: dict) -> list[tuple[str, str]]:
             add("loss", f"{lost} trophée(s) obtenu(s) dans la base de référence ne le sont plus ou n'existent plus")
         if d["games_removed"]:
             add("loss", f"{d['games_removed']} jeu(x) absent(s) de la base comparée")
+        ak = public.get("ambiguous_keys", {})
+        if ak.get("trophies") or ak.get("games"):
+            add("warn", f"{ak.get('trophies', 0)} trophée(s) et {ak.get('games', 0)} jeu(x) en double (clé ambiguë) : "
+                        "exclus des conclusions de gain ou de perte")
         if d["gained_trophies"]:
             add("info", f"{d['gained_trophies']} trophée(s) obtenu(s) en plus")
         if d["redated_trophies"]:
@@ -366,6 +392,9 @@ def summary(public: dict) -> list[tuple[str, str]]:
         add("info", f"{lib['games']} jeux, {lib['trophies']} trophées référencés, {lib['unlocked']} obtenus")
         if lib["unlocked_without_date"]:
             add("warn", f"{lib['unlocked_without_date']} trophée(s) obtenu(s) sans date")
+        ak = public.get("ambiguous_keys", {})
+        if ak.get("trophies") or ak.get("games"):
+            add("warn", f"{ak.get('trophies', 0)} trophée(s) et {ak.get('games', 0)} jeu(x) en double (clé ambiguë)")
         if public["counter_mismatches"]:
             add("warn", f"{public['counter_mismatches']} jeu(x) aux compteurs incohérents")
         else:
@@ -383,6 +412,8 @@ def _anonymize_single(info: dict) -> dict:
                                                      if t["obtenu"] and (not t["date"] or t["date"].startswith("0001"))),
                         "tables": dict(sorted(info["tables"].items()))},
             "counter_mismatches": len(info["ecarts_compteurs"]),
+            "ambiguous_keys": {"trophies": len(info.get("cles_ambigues", {}).get("trophees", [])),
+                               "games": len(info.get("cles_ambigues", {}).get("jeux", []))},
             "counter_mismatch_fields": sorted({k for e in info["ecarts_compteurs"] for k in e["ecarts"]}),
             "source_files_modified": False, "software_version": info.get("version_logiciel", __version__),
             **provenance()}
@@ -414,6 +445,8 @@ def render_text(rep: dict) -> str:
               f"  Attributs modifiés             {d['attribute_changes']}",
               f"  Lignes retirées / dont obtenus {d['trophies_removed']} / {d['removed_unlocked_trophies']}",
               f"  Lignes ajoutées                {d['trophies_added']}",
+              f"  Clés en double (exclues)       {rep.get('ambiguous_keys', {}).get('trophies', 0)} trophée(s), "
+              f"{rep.get('ambiguous_keys', {}).get('games', 0)} jeu(x)",
               f"  Jeux ajoutés / retirés         {d['games_added']} / {d['games_removed']}"]
         for lab, key in (("Perdus", "lost"), ("Gagnés", "gained"), ("Redatés", "redated"),
                          ("Retirés alors qu'obtenus", "removed_unlocked")):
