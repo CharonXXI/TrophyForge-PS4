@@ -522,3 +522,89 @@ def test_base_verrouillee_message_clair_puis_reprise(app, two, monkeypatch):
         lock.close()
     w.compare()
     assert w.public is not None and w.exports_enabled() and w.result_is_current()
+
+
+# ---------------------------------------------------------------- relecture Codex (message 009) : rendus
+import re  # noqa: E402
+
+_PRIVE = re.compile(r"NPWR\d{5}_\d{2}|CUSA\d{5}|/Users/|/home/|[0-9a-f]{64}")
+
+
+@pytest.mark.parametrize("ext", ["json", "txt"])
+def test_base_seule_wal_indetermine_dans_les_deux_exports(app, two, tmp_path, ext):
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    a, _b = two
+    _wal_mode(a)
+    w = DiagnosticWindow()
+    w.pick("ref", a)
+    w.analyse()
+    assert "WAL_COMPLETENESS_UNKNOWN" in w.public["warnings"]
+    out = w.export("anonymise", str(tmp_path / f"r.{ext}"))
+    txt = open(out, encoding="utf-8").read()
+    if ext == "json":
+        rep = json.loads(txt)
+        assert "WAL_COMPLETENESS_UNKNOWN" in rep["warnings"]
+        assert rep["wal_at_reception"]["completeness"] == "undetermined"
+    else:
+        assert "WAL_COMPLETENESS_UNKNOWN" in txt and "INDÉTERMINÉE" in txt and "Complétude indéterminée" in txt
+    assert not _PRIVE.search(txt)
+
+
+def test_base_seule_alertes_affichees(app, two):
+    """Base seule : les alertes vont aussi dans l'onglet Alertes (plus « aucune alerte » par défaut)."""
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    a, _b = two
+    _wal_mode(a)
+    w = DiagnosticWindow()
+    w.pick("ref", a)
+    w.analyse()
+    assert any("WAL_COMPLETENESS_UNKNOWN" in w.t_alerts.item(i).text() for i in range(w.t_alerts.count()))
+
+
+@pytest.mark.parametrize("perte", [True, False])
+@pytest.mark.parametrize("ext", ["json", "txt"])
+def test_export_statistiques(app, two, tmp_path, perte, ext):
+    """Niveau « statistiques uniquement » : totaux présents, aucun alias ni numéro individuel, avec ou sans perte."""
+    a, b = two
+    if not perte:
+        b = _third(two, tmp_path, "identique.db")
+    w = _win(app, a, b)
+    out = w.export("statistiques", str(tmp_path / f"stats.{ext}"))
+    assert out and os.path.isfile(out)
+    txt = open(out, encoding="utf-8").read()
+    assert not _PRIVE.search(txt) and "jeu 1" not in txt and "n° " not in txt
+    if ext == "json":
+        rep = json.loads(txt)
+        assert rep["level"] == "statistics_only" and rep["differences"]["lost_trophies"] == (1 if perte else 0)
+        assert not {"lost", "gained", "redated", "removed_unlocked"} & set(rep)
+        assert "before_detail" not in rep["counter_mismatches"]
+    else:
+        assert "statistiques uniquement" in txt
+        assert re.search(r"Perdus \(obtenu → non obtenu\)\s+" + ("1" if perte else "0"), txt)
+
+
+def test_base_seule_cles_ambigues_dans_le_rendu(tmp_path):
+    from ps4trophy import diagnostics as D
+    p = str(tmp_path / "dup.db")
+    shutil.copy(os.path.join(EX, "trophy_local.db"), p)
+    c = sqlite3.connect(p)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(tbl_trophy_flag)")]
+    sel = ", ".join("(SELECT MAX(id)+1 FROM tbl_trophy_flag)" if x == "id" else x for x in cols)
+    c.execute(f"INSERT INTO tbl_trophy_flag ({', '.join(cols)}) SELECT {sel} FROM tbl_trophy_flag WHERE trophyid=3")
+    c.commit()
+    c.close()
+    pub = D.anonymize_report(D.inspect_database(p))
+    assert "AMBIGUOUS_KEYS" in pub["warnings"] and pub["ambiguous_keys"]["trophies"] == 1
+    txt = D.render_text(pub)
+    assert "Clés en double : 1 trophée(s)" in txt and "AMBIGUOUS_KEYS" in txt
+    assert "Clés en double" in D.render_text(D.stats_only(pub))
+
+
+def test_mode_auto_statistiques(two, tmp_path):
+    out = str(tmp_path / "auto_stats.txt")
+    r = subprocess.run([sys.executable, "-m", "ps4trophy.diagnostic_app", "--test-auto", out, *two, "--statistiques"],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    txt = open(out, encoding="utf-8").read()
+    assert "statistiques uniquement" in txt and "jeu 1" not in txt

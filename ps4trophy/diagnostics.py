@@ -438,8 +438,23 @@ def _pub_reception(r: dict | None) -> dict | None:
                              "indeterminee": "undetermined"}[r["completude"]]}
 
 
+def _single_warnings(info: dict) -> list[str]:
+    """Alertes d'une analyse de base seule (mêmes codes que la comparaison, quand ils ont un sens ici)."""
+    w = []
+    if info["ecarts_compteurs"]:
+        w.append("COUNTERS_INCONSISTENT")
+    if info["pragmas"]["integrity_check"] != "ok":
+        w.append("SQLITE_INTEGRITY_ERROR")
+    amb = info.get("cles_ambigues", {})
+    if amb.get("trophees") or amb.get("jeux"):
+        w.append("AMBIGUOUS_KEYS")
+    if (info.get("reception") or {}).get("completude") == "indeterminee":
+        w.append("WAL_COMPLETENESS_UNKNOWN")
+    return w
+
+
 def _anonymize_single(info: dict) -> dict:
-    return {"format_version": FORMAT_VERSION, "application": APP, "analysis_mode": "read_only", "anonymized": True,
+    return {"warnings": _single_warnings(info), "format_version": FORMAT_VERSION, "application": APP, "analysis_mode": "read_only", "anonymized": True,
             "integrity": info["pragmas"]["integrity_check"],
             "sqlite": {p: info["pragmas"][p] for p in PRAGMAS},
             "library": {"games": len(info["jeux"]), "trophies": len(info["trophees"]),
@@ -486,9 +501,11 @@ def render_text(rep: dict) -> str:
               f"  Clés en double (exclues)       {rep.get('ambiguous_keys', {}).get('trophies', 0)} trophée(s), "
               f"{rep.get('ambiguous_keys', {}).get('games', 0)} jeu(x)",
               f"  Jeux ajoutés / retirés         {d['games_added']} / {d['games_removed']}"]
+        if rep.get("level") == "statistics_only":
+            L.append("  (Niveau « statistiques uniquement » : aucun détail par jeu ni par trophée.)")
         for lab, key in (("Perdus", "lost"), ("Gagnés", "gained"), ("Redatés", "redated"),
                          ("Retirés alors qu'obtenus", "removed_unlocked")):
-            for g, items in rep[key].items():
+            for g, items in rep.get(key, {}).items():
                 L.append(f"  {lab} — {g} : " + ", ".join(f"n° {i['trophee']} ({i['type']})" for i in items))
         cm = rep["counter_mismatches"]
         L += ["", "COHÉRENCE DES COMPTEURS", f"  Avant                       {cm['before']}",
@@ -496,8 +513,8 @@ def render_text(rep: dict) -> str:
               f"  Persistantes (identiques)   {cm['persistent']}",
               f"  Nature changée              {cm['changed_nature']}",
               f"  Disparues                   {cm['disappeared']}", f"  Nouvelles                   {cm['new']}"]
-        L += [f"  Avant — {e['jeu']} : {', '.join(e['champs'])}" for e in cm["before_detail"]]
-        L += [f"  Après — {e['jeu']} : {', '.join(e['champs'])}" for e in cm["after_detail"]]
+        L += [f"  Avant — {e['jeu']} : {', '.join(e['champs'])}" for e in cm.get("before_detail", [])]
+        L += [f"  Après — {e['jeu']} : {', '.join(e['champs'])}" for e in cm.get("after_detail", [])]
         L += ["", "CHAMPS DE JEU MODIFIÉS (nombre de jeux)"]
         def _dir(k):
             x = d["game_fields_direction"].get(k, {})
@@ -514,9 +531,9 @@ def render_text(rep: dict) -> str:
         L += ["", "STRUCTURE"]
         L += ([f"  Tables ajoutées {st['tables_added']}, retirées {st['tables_removed']}, "
                f"à colonnes modifiées {st['tables_with_column_changes']}"] if any(st.values()) else [none])
-        L += ["", "ALERTES : " + (", ".join(rep["warnings"]) if rep["warnings"] else "aucune")]
-        if "DATA_LOSS_DETECTED" in rep["warnings"]:
-            L += ["  Des trophées obtenus dans l'état initial ne le sont plus (ou n'existent plus) dans l'état final."]
+        L += _wal_lines({" de référence": (rep.get("wal_at_reception") or {}).get("before"),
+                         " comparée": (rep.get("wal_at_reception") or {}).get("after")})
+        L += _warning_lines(rep["warnings"])
         L += ["", "Aucune réparation effectuée. Aucun fichier analysé n'a été modifié.", "Rapport anonymisé : oui"]
     elif "library" in rep:  # base seule anonymisée
         lib = rep["library"]
@@ -524,12 +541,39 @@ def render_text(rep: dict) -> str:
               f"obtenus : {lib['unlocked']} (sans date : {lib['unlocked_without_date']})",
               f"Compteurs incohérents : {rep['counter_mismatches']} "
               + (f"({', '.join(rep['counter_mismatch_fields'])})" if rep["counter_mismatch_fields"] else ""),
+              f"Clés en double : {rep.get('ambiguous_keys', {}).get('trophies', 0)} trophée(s), "
+              f"{rep.get('ambiguous_keys', {}).get('games', 0)} jeu(x)",
               "", "SQLITE"] + [f"  {p} : {v}" for p, v in rep["sqlite"].items()]
+        L += _wal_lines({"": rep.get("wal_at_reception")})
+        L += _warning_lines(rep.get("warnings", []))
         L += ["", "Aucun fichier analysé n'a été modifié.", "Rapport anonymisé : oui"]
     else:  # rapport privé : JSON lisible
         L += ["RAPPORT PRIVÉ — contient des identifiants de jeux, titres et dates. Ne pas publier.", "",
               json.dumps(_jsonable(rep), ensure_ascii=False, indent=2)]
     return "\n".join(L) + "\n"
+
+
+WARNING_TEXT = {
+    "DATA_LOSS_DETECTED": "Des trophées obtenus dans l'état initial ne le sont plus (ou n'existent plus) dans l'état final.",
+    "WAL_COMPLETENESS_UNKNOWN": "Base en mode WAL reçue sans son fichier -wal : des transactions validées ont pu ne "
+                                "pas être transmises. Complétude indéterminée : demander aussi le fichier -wal s'il existe.",
+    "AMBIGUOUS_KEYS": "Des clés stables apparaissent plusieurs fois : ces éléments sont exclus des conclusions.",
+    "COUNTERS_INCONSISTENT": "Des compteurs ne correspondent pas aux trophées marqués obtenus.",
+    "SQLITE_INTEGRITY_ERROR": "SQLite signale un défaut de structure.",
+}
+
+
+def _warning_lines(warnings) -> list[str]:
+    L = ["", "ALERTES : " + (", ".join(warnings) if warnings else "aucune")]
+    return L + [f"  {w} : {WARNING_TEXT[w]}" for w in warnings if w in WARNING_TEXT]
+
+
+def _wal_lines(sides: dict) -> list[str]:
+    """Lignes « état à réception » (mode WAL, -wal fourni, complétude) pour le rapport texte."""
+    lab = {"complete": "complète (pas de mode WAL)", "wal_provided": "fichier -wal fourni",
+           "undetermined": "INDÉTERMINÉE (mode WAL, fichier -wal absent)"}
+    out = [f"  Base{k} : {lab.get(v['completeness'], v['completeness'])}" for k, v in sides.items() if v]
+    return (["", "ÉTAT À RÉCEPTION (avant toute ouverture)"] + out) if out else []
 
 
 def _jsonable(o):

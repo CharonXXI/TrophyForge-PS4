@@ -617,7 +617,7 @@ def _auto_test(argv) -> int:
     """--test-auto RAPPORT.txt BASE1 [BASE2] : ouvre la fenêtre, analyse ou compare, exporte le rapport
     anonymisé puis quitte. Sert à vérifier une compilation sur une machine sans Python (aucune action manuelle)."""
     i = argv.index("--test-auto")
-    out, dbs = argv[i + 1], [a for a in argv[i + 2:] if not a.startswith("-")]
+    out, dbs = argv[i + 1], [a for a in argv[i + 2:] if not a.startswith("-")]  # option : --statistiques
     app = QApplication.instance() or QApplication(sys.argv[:1])
     set_theme(app, "xmb")
     w = DiagnosticWindow()
@@ -632,7 +632,8 @@ def _auto_test(argv) -> int:
     app.processEvents()
     if not w.public:
         return 2
-    _say(w.export("anonymise", out) or "")
+    level = "statistiques" if "--statistiques" in argv else "anonymise"
+    _say(w.export(level, out) or "")
     for _, t in D.summary(w.public):
         _say(t)
     _say(f"version {DIAG_VERSION} · compilation {BUILD_COMMIT}")

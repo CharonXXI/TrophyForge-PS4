@@ -1,5 +1,16 @@
 # Changelog — TrophyForge PS4 Diagnostic
 
+## 1.0.0-alpha.4 — corrections des rendus (contrôle du binaire alpha.3 par Codex, message 009)
+
+- Analyse d'une base seule : alertes calculées (`warnings` : WAL_COMPLETENESS_UNKNOWN, AMBIGUOUS_KEYS,
+  COUNTERS_INCONSISTENT, SQLITE_INTEGRITY_ERROR), affichées dans l'onglet Alertes et dans le rapport texte, avec
+  l'état à réception (complétude) et les clés en double.
+- Export « statistiques uniquement » en texte : ne plantait plus (`KeyError: 'lost'`) ; il indique le niveau
+  et ne contient aucun détail par jeu ni par trophée.
+- Rapport texte de comparaison : section « état à réception » et explication de chaque alerte.
+- Mode automatique : option `--statistiques` ; le script de compilation vérifie aussi cet export.
+- L'alpha.3 (compilée, non distribuée) n'a pas ces corrections.
+
 ## 1.0.0-alpha.3 — corrections issues de la relecture croisée Claude ↔ Codex (discussion 001 à 007)
 
 - Validée sur les sources par Codex (message 007) : 96 tests, scénarios WAL, liens symboliques, doublons, verrou.

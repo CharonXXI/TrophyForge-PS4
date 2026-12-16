@@ -24,12 +24,12 @@ def test_empreinte_de_dossier_reproductible(tmp_path):
 
 def test_lisezmoi_et_version():
     from ps4trophy.version import DIAGNOSTIC_VERSION, MACOS_MIN
-    assert DIAGNOSTIC_VERSION == "1.0.0-alpha.3"
+    assert DIAGNOSTIC_VERSION == "1.0.0-alpha.4"
     txt = open(os.path.join(ROOT, "packaging", "LISEZMOI-diagnostic.txt"), encoding="utf-8").read()
     for attendu in ("__VERSION__", f"macOS {MACOS_MIN}", "Apple Silicon", "PAS signée", "PAS un outil de réparation",
                     "restauration", "EXPÉRIMENTAL"):
         assert attendu in txt, attendu
-    assert "1.0.0-alpha.3" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
+    assert "1.0.0-alpha.4" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
 
 
 def test_note_de_build_non_conforme(monkeypatch):

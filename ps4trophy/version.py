@@ -9,7 +9,7 @@
 - BUILD_COMMIT         : injecté à la compilation (fichier _build.py généré, non versionné), sinon « sources ».
 """
 PROJECT_VERSION = "1.0-dev"
-DIAGNOSTIC_VERSION = "1.0.0-alpha.3"
+DIAGNOSTIC_VERSION = "1.0.0-alpha.4"
 DIAGNOSTIC_BUNDLE_VERSION = "1.0.0"  # métadonnée numérique Apple (CFBundleShortVersionString)
 REPORT_FORMAT_VERSION = 3
 MACOS_MIN = "12.0"

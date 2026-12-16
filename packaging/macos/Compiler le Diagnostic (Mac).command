@@ -75,7 +75,12 @@ fi
 echo
 echo "Test automatique de l'app compilée…"
 mkdir -p t && cp "$ICI/Bases test Diagnostic/B_notre_modif.db" t/B.db 2>/dev/null && cp "$ICI/Bases test Diagnostic/C_reconstruite_console.db" t/C.db 2>/dev/null \
-  && "$APP/Contents/MacOS/TrophyForgePS4-Diagnostic" --test-auto t/rapport.txt t/B.db t/C.db | head -6 || echo "(test automatique ignoré : bases de test absentes)"
+  && "$APP/Contents/MacOS/TrophyForgePS4-Diagnostic" --test-auto t/rapport.txt t/B.db t/C.db | head -6 \
+  && { "$APP/Contents/MacOS/TrophyForgePS4-Diagnostic" --test-auto t/stats.txt t/B.db t/C.db --statistiques >/dev/null \
+       && grep -q "statistiques uniquement" t/stats.txt && ! grep -q "jeu 1" t/stats.txt \
+       && echo "✓ Export « statistiques uniquement » : totaux présents, aucun détail individuel" \
+       || { echo "✗ Export « statistiques uniquement » en échec"; exit 1; }; } \
+  || echo "(test automatique ignoré : bases de test absentes)"
 
 # --- application installée à côté du script
 DEST="$ICI/TrophyForgePS4 Diagnostic ($SUFFIXE).app"
