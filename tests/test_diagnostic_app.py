@@ -233,8 +233,8 @@ def test_fichier_modifie_pendant_analyse(app, two, monkeypatch):
     from ps4trophy import diagnostic_app as M
     real = M.D.compare_databases
 
-    def touche_pendant(a, b):
-        r = real(a, b)
+    def touche_pendant(a, b, *rest):
+        r = real(a, b, *rest)
         with open(b, "ab") as f:
             f.write(b"\0")
         return r
@@ -340,3 +340,61 @@ def test_compteurs_meme_instantane_que_donnees(tmp_path):
     finally:
         D.check_counts = real
     assert calls and all(c is not None for c in calls)
+
+
+# ---------------------------------------------------------------- relecture Codex (message 003) : lot E.4
+def _companions(p):
+    return sorted(s for s in ("-wal", "-shm", "-journal") if os.path.exists(p + s))
+
+
+def test_selection_ne_cree_pas_de_compagnons(app, two):
+    """Base en mode WAL fermée proprement : choisir le fichier puis l'analyser ne crée ni -wal ni -shm."""
+    from ps4trophy.diagnostic_app import DiagnosticWindow
+    a, b = two
+    _wal_mode(a), _wal_mode(b)
+    assert _companions(a) == [] and _companions(b) == []
+    w = DiagnosticWindow()
+    w.pick("ref", a)
+    w.pick("cmp", b)
+    assert _companions(a) == [] and _companions(b) == []  # quick_facts compris
+    w.compare()
+    assert w.public is not None and _companions(a) == [] and _companions(b) == []
+    assert w.reception["ref"]["completude"] == "indeterminee"
+    assert "WAL_COMPLETENESS_UNKNOWN" in w.public["warnings"]
+
+
+def test_copie_du_seul_fichier_principal_completude_indeterminee(app, two, tmp_path):
+    """Copie du fichier principal prise pendant qu'une transaction validée est dans le WAL : la donnée manque,
+    et le fichier seul ne permet pas de le savoir. Le rapport le dit au lieu de conclure."""
+    from ps4trophy import diagnostics as D
+    a, _b = two
+    _wal_mode(a)
+    c = sqlite3.connect(a)
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("UPDATE tbl_trophy_title SET title='MARQUEUR_FICTIF'")
+    c.commit()
+    copie = str(tmp_path / "copie_principal_seul.db")
+    shutil.copy(a, copie)  # sans le -wal
+    c.close()
+    info = D.inspect_database(copie)
+    assert info["reception"]["completude"] == "indeterminee"
+    assert "MARQUEUR_FICTIF" not in [g["titre"] for g in info["jeux"].values()]
+    pub = D.anonymize_report(info)
+    assert pub["wal_at_reception"] == {"header_wal": True, "wal_present": False, "journal_present": False,
+                                       "completeness": "undetermined"}
+    assert any("complétude indéterminée" in t for _l, t in D.summary(pub))
+    assert _companions(copie) == []
+
+
+def test_base_classique_complete(app, two):
+    from ps4trophy import diagnostics as D
+    assert D.inspect_database(two[0])["reception"]["completude"] == "complete"
+
+
+def test_ligne_de_commande_ne_cree_pas_de_compagnons(two):
+    a, b = two
+    _wal_mode(a)
+    r = subprocess.run([sys.executable, "-m", "ps4trophy.diagnostics", a, b], cwd=ROOT, capture_output=True,
+                       text=True, encoding="utf-8")
+    assert r.returncode in (0, 1, 2), r.stderr
+    assert _companions(a) == []

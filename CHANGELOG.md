@@ -11,6 +11,14 @@
 - Éditeur : la sauvegarde de `trophy_local.db` est un instantané SQLite cohérent (`Connection.backup`),
   transactions du WAL comprises ; la base expérimentale en est dérivée ; aucun `-wal`/`-shm` ne reste dans
   l'archive ; le contrôle des originaux couvre aussi `-wal`/`-journal`.
+- Lot E.4 (relecture Codex 003) : l'état d'une base est relevé À RÉCEPTION, avant toute connexion SQLite
+  (`reception_state` : en-tête WAL, compagnons, complétude). Une base en mode WAL reçue sans `-wal` donne
+  l'alerte `WAL_COMPLETENESS_UNKNOWN` (complétude indéterminée), visible dans la synthèse et le rapport
+  anonymisé (`wal_at_reception`, booléens seulement).
+- Lecture seule renforcée : une base en mode WAL sans aucun compagnon est ouverte en `immutable`, pour ne plus
+  créer `-wal`/`-shm` à côté du fichier (constaté par Codex dès la sélection du fichier).
+- Un jeu touché seulement par une clé ambiguë est classé « comparaison partielle », plus « inchangé ».
+- Test des images : cache isolé dans un dossier temporaire.
 - La build alpha.2 déjà distribuée n'a pas ces corrections.
 
 ## 1.0.0-alpha.2 — première distribution expérimentale privée (macOS arm64)

@@ -315,3 +315,22 @@ def test_doublon_de_jeu_signale(bases):
     r = compare_databases(a, b)
     assert r["cles_ambigues"]["jeux"] and "AMBIGUOUS_KEYS" in r["alertes"]
     assert not set(r["cles_ambigues"]["jeux"]) & set(r["jeux_renumerotes"])
+
+
+def test_jeu_ambigu_en_comparaison_partielle(bases):
+    """Relecture Codex 003 : un jeu dont la seule différence porte sur une clé ambiguë n'est pas « inchangé »."""
+    a, tmp = bases
+    b = str(tmp / "doublon.db")
+    _dup(a, b, unlocked=1)
+    for r in (compare_databases(a, b), compare_databases(b, a)):
+        assert r["jeux_categories"]["comparaison_partielle"] == 1 and r["jeux_categories"]["inchanges"] == 0
+        assert r["jeux_comparaison_partielle"] == ["NPWR13087_00"]
+        assert anonymize_report(r)["differences"]["games_partial_comparison"] == 1
+    # une différence certaine ailleurs dans le jeu : il reste classé avec ses changements (et l'alerte)
+    c = sqlite3.connect(b)
+    c.execute("UPDATE tbl_trophy_flag SET unlocked=0 WHERE trophyid=1")
+    c.commit()
+    c.close()
+    r = compare_databases(a, b)
+    assert r["jeux_categories"]["comparaison_partielle"] == 0 and "AMBIGUOUS_KEYS" in r["alertes"]
+    assert ("NPWR13087_00", 1) in r["trophees_perdus"]

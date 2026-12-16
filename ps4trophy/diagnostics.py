@@ -25,7 +25,7 @@ import os
 import sqlite3
 import sys
 
-from .db import check_counts, connect_ro
+from .db import check_counts, connect_ro, reception_state
 
 from . import __version__
 from .version import REPORT_FORMAT_VERSION, provenance
@@ -96,10 +96,13 @@ def _pragma(c, name):
     return rows[0][0] if rows else None
 
 
-def inspect_database(path: str) -> dict:
-    """Lit une base trophy_local.db en lecture seule et renvoie son état complet (rapport PRIVÉ)."""
+def inspect_database(path: str, reception: dict | None = None) -> dict:
+    """Lit une base trophy_local.db en lecture seule et renvoie son état complet (rapport PRIVÉ).
+    `reception` : état relevé à la sélection du fichier (avant toute connexion) ; sinon relevé ici,
+    toujours avant la première connexion SQLite."""
     if not os.path.isfile(path):
         raise FileNotFoundError(path)
+    reception = reception or reception_state(path)
     with open(path, "rb") as f:
         if f.read(16) != SQLITE_MAGIC:
             raise ValueError(f"{os.path.basename(path)} n'est pas une base SQLite")
@@ -151,6 +154,7 @@ def inspect_database(path: str) -> dict:
         info["ecarts_compteurs"] = check_counts(path, conn=c)  # même instantané que les données
     finally:
         c.close()
+    info["reception"] = reception
     info["mode"] = "lecture_seule"
     info["version_logiciel"] = __version__
     info["provenance"] = provenance()
@@ -158,10 +162,12 @@ def inspect_database(path: str) -> dict:
 
 
 # ------------------------------------------------------------------ comparaison
-def compare_databases(before: dict | str, after: dict | str) -> dict:
-    """Compare deux états (résultats de inspect_database, ou chemins). Rapport PRIVÉ."""
-    a = inspect_database(before) if isinstance(before, str) else before
-    b = inspect_database(after) if isinstance(after, str) else after
+def compare_databases(before: dict | str, after: dict | str, receptions: tuple | None = None) -> dict:
+    """Compare deux états (résultats de inspect_database, ou chemins). Rapport PRIVÉ.
+    `receptions` : états relevés à la sélection des deux fichiers (voir reception_state)."""
+    ra, rb = receptions or (None, None)
+    a = inspect_database(before, ra) if isinstance(before, str) else before
+    b = inspect_database(after, rb) if isinstance(after, str) else after
     ga, gb = a["jeux"], b["jeux"]
     common = sorted(set(ga) & set(gb))
     r = {"avant": a["fichier"], "apres": b["fichier"],
@@ -228,10 +234,14 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
     r["jeux_changements_trophees"] = sorted(trophy_games)
     r["jeux_changements_metadonnees"] = sorted(meta_games)
     r["jeux_changements_tous"] = sorted(trophy_games | meta_games | set(r["jeux_ajoutes"]) | set(r["jeux_retires"]))
+    # jeu touché par une clé ambiguë sans aucune autre différence certaine : on ne peut pas dire « inchangé »
+    partial = (amb_g | {g for g, _ in amb_t}) & set(common) - trophy_games - meta_games
+    r["jeux_comparaison_partielle"] = sorted(partial)
     r["jeux_categories"] = {"trophees_et_metadonnees": len(trophy_games & meta_games),
                             "metadonnees_seulement": len(meta_games - trophy_games),
                             "trophees_seulement": len(trophy_games - meta_games),
-                            "inchanges": len(set(common) - trophy_games - meta_games)}
+                            "comparaison_partielle": len(partial),
+                            "inchanges": len(set(common) - trophy_games - meta_games - partial)}
     r["ecarts_compteurs"] = {"avant": a["ecarts_compteurs"], "apres": b["ecarts_compteurs"]}
     ea = {e["jeu"]: e["ecarts"] for e in a["ecarts_compteurs"]}
     eb = {e["jeu"]: e["ecarts"] for e in b["ecarts_compteurs"]}
@@ -256,6 +266,9 @@ def compare_databases(before: dict | str, after: dict | str) -> dict:
         w.append("SQLITE_INTEGRITY_ERROR")
     if amb_t or amb_g:
         w.append("AMBIGUOUS_KEYS")
+    r["reception"] = {"avant": a.get("reception"), "apres": b.get("reception")}
+    if any((x or {}).get("completude") == "indeterminee" for x in r["reception"].values()):
+        w.append("WAL_COMPLETENESS_UNKNOWN")
     if r["structure"]["tables_ajoutees"] or r["structure"]["tables_retirees"] or r["structure"]["colonnes_modifiees"]:
         w.append("SCHEMA_CHANGED")
     r["alertes"] = w
@@ -303,6 +316,7 @@ def anonymize_report(report: dict) -> dict:
                            "games_with_both_changes": report["jeux_categories"]["trophees_et_metadonnees"],
                            "games_with_metadata_only": report["jeux_categories"]["metadonnees_seulement"],
                            "games_with_trophy_changes_only": report["jeux_categories"]["trophees_seulement"],
+                           "games_partial_comparison": report["jeux_categories"].get("comparaison_partielle", 0),
                            "games_unchanged": report["jeux_categories"]["inchanges"],
                            "game_fields_changed": {k: len(v) for k, v in sorted(report["champs_jeux_modifies"].items())
                                                    if k not in ("trophy_title_id", "title")},
@@ -326,6 +340,8 @@ def anonymize_report(report: dict) -> dict:
                                 for e in report["ecarts_compteurs"]["apres"]]},
            "ambiguous_keys": {"trophies": len(report.get("cles_ambigues", {}).get("trophees", [])),
                               "games": len(report.get("cles_ambigues", {}).get("jeux", []))},
+           "wal_at_reception": {k2: _pub_reception((report.get("reception") or {}).get(k1))
+                                for k1, k2 in (("avant", "before"), ("apres", "after"))},
            "structure": {"tables_added": len(report["structure"]["tables_ajoutees"]),
                          "tables_removed": len(report["structure"]["tables_retirees"]),
                          "tables_with_column_changes": len(report["structure"]["colonnes_modifiees"])},
@@ -367,6 +383,13 @@ def summary(public: dict) -> list[tuple[str, str]]:
         if ak.get("trophies") or ak.get("games"):
             add("warn", f"{ak.get('trophies', 0)} trophée(s) et {ak.get('games', 0)} jeu(x) en double (clé ambiguë) : "
                         "exclus des conclusions de gain ou de perte")
+        if d.get("games_partial_comparison"):
+            add("warn", f"{d['games_partial_comparison']} jeu(x) en comparaison partielle (clé ambiguë, "
+                        "aucune autre différence certaine)")
+        for side, label in (("before", "de référence"), ("after", "comparée")):
+            if ((public.get("wal_at_reception") or {}).get(side) or {}).get("completeness") == "undetermined":
+                add("warn", f"Base {label} en mode WAL reçue sans son fichier -wal : des transactions validées "
+                            "ont pu ne pas être transmises (complétude indéterminée)")
         if d["gained_trophies"]:
             add("info", f"{d['gained_trophies']} trophée(s) obtenu(s) en plus")
         if d["redated_trophies"]:
@@ -395,11 +418,24 @@ def summary(public: dict) -> list[tuple[str, str]]:
         ak = public.get("ambiguous_keys", {})
         if ak.get("trophies") or ak.get("games"):
             add("warn", f"{ak.get('trophies', 0)} trophée(s) et {ak.get('games', 0)} jeu(x) en double (clé ambiguë)")
+        if (public.get("wal_at_reception") or {}).get("completeness") == "undetermined":
+            add("warn", "Base en mode WAL reçue sans son fichier -wal : des transactions validées ont pu ne pas "
+                        "être transmises (complétude indéterminée)")
         if public["counter_mismatches"]:
             add("warn", f"{public['counter_mismatches']} jeu(x) aux compteurs incohérents")
         else:
             add("ok", "Aucune incohérence de compteurs détectée parmi les contrôles effectués")
     return out
+
+
+def _pub_reception(r: dict | None) -> dict | None:
+    """Version partageable de reception_state : uniquement des booléens et un statut, aucun chemin."""
+    if not r:
+        return None
+    return {"header_wal": bool(r["en_tete_wal"]), "wal_present": "-wal" in r["compagnons"],
+            "journal_present": "-journal" in r["compagnons"],
+            "completeness": {"complete": "complete", "wal_fourni": "wal_provided",
+                             "indeterminee": "undetermined"}[r["completude"]]}
 
 
 def _anonymize_single(info: dict) -> dict:
@@ -414,6 +450,7 @@ def _anonymize_single(info: dict) -> dict:
             "counter_mismatches": len(info["ecarts_compteurs"]),
             "ambiguous_keys": {"trophies": len(info.get("cles_ambigues", {}).get("trophees", [])),
                                "games": len(info.get("cles_ambigues", {}).get("jeux", []))},
+            "wal_at_reception": _pub_reception(info.get("reception")),
             "counter_mismatch_fields": sorted({k for e in info["ecarts_compteurs"] for k in e["ecarts"]}),
             "source_files_modified": False, "software_version": info.get("version_logiciel", __version__),
             **provenance()}
@@ -437,6 +474,7 @@ def render_text(rep: dict) -> str:
               f"  Métadonnées seulement             {d['games_with_metadata_only']}",
               f"  Trophées seulement                {d['games_with_trophy_changes_only']}",
               f"  Au total (union)                  {d['games_with_any_changes']}",
+              f"  Comparaison partielle (doublons)  {d.get('games_partial_comparison', 0)}",
               f"  Sans changement recensé           {d['games_unchanged']}",
               "", "CHANGEMENTS DE TROPHÉES",
               f"  Perdus (obtenu → non obtenu)   {d['lost_trophies']}",

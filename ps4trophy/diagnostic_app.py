@@ -70,6 +70,8 @@ ALERT_TEXT = {
     "COUNTERS_INCONSISTENT": "Dans la base comparée, des compteurs ne correspondent pas aux trophées marqués obtenus.",
     "SQLITE_INTEGRITY_ERROR": "SQLite signale un défaut de structure dans la base comparée.",
     "SCHEMA_CHANGED": "Des tables ou des colonnes diffèrent entre les deux bases.",
+    "WAL_COMPLETENESS_UNKNOWN": "Une base en mode WAL a été reçue sans son fichier -wal : des transactions "
+                                "validées ont pu ne pas être transmises. Demandez aussi le fichier -wal s'il existe.",
     "AMBIGUOUS_KEYS": "Certaines clés stables (jeu, ou jeu + trophée) apparaissent plusieurs fois : ces éléments "
                       "sont exclus des conclusions de gain ou de perte.",
 }
@@ -159,6 +161,7 @@ class DiagnosticWindow(QMainWindow):
         av = scr.availableGeometry() if scr else None
         self.resize(min(1200, int(av.width() * 0.8)) if av else 1100, min(1000, int(av.height() * 0.9)) if av else 900)
         self.paths: dict[str, str | None] = {"ref": None, "cmp": None}
+        self.reception: dict[str, dict | None] = {"ref": None, "cmp": None}  # état à réception (avant SQLite)
         self.private: dict | None = None
         self.public: dict | None = None
         self.result_key = None   # (clés, états des fichiers) pour lesquels le résultat affiché a été calculé
@@ -369,6 +372,7 @@ class DiagnosticWindow(QMainWindow):
                 self.invalidate_results()
             return
         self.paths[key] = path
+        self.reception[key] = D.reception_state(path)  # AVANT quick_facts : aucune connexion SQLite encore
         self._refresh_card(key)
         self.invalidate_results()
         self._update_direction()
@@ -377,12 +381,14 @@ class DiagnosticWindow(QMainWindow):
         if self.paths[key] is None:
             return
         self.paths[key] = None
+        self.reception[key] = None
         self._refresh_card(key)
         self.invalidate_results()
         self._update_direction()
 
     def swap(self):
         self.paths["ref"], self.paths["cmp"] = self.paths["cmp"], self.paths["ref"]
+        self.reception["ref"], self.reception["cmp"] = self.reception["cmp"], self.reception["ref"]
         a, b = self.card_ref.alias.text(), self.card_cmp.alias.text()
         for card, txt in ((self.card_ref, b), (self.card_cmp, a)):
             card.alias.blockSignals(True)
@@ -473,10 +479,11 @@ class DiagnosticWindow(QMainWindow):
         self.result_key = (tuple(keys), after)
 
     def analyse(self):
-        self._run(("ref",), D.inspect_database, "Analyse")
+        self._run(("ref",), lambda a: D.inspect_database(a, self.reception.get("ref")), "Analyse")
 
     def compare(self):
-        self._run(("ref", "cmp"), D.compare_databases, "Comparaison")
+        self._run(("ref", "cmp"), lambda a, b: D.compare_databases(
+            a, b, (self.reception.get("ref"), self.reception.get("cmp"))), "Comparaison")
 
     # ------------------------------------------------------------ affichage
     def _show(self, private: dict, public: dict):

@@ -19,10 +19,39 @@ from .trp import PS4TrophySet, from_ts
 FIELD = {1: "unlocked_platinum_num", 2: "unlocked_gold_num", 3: "unlocked_silver_num", 4: "unlocked_bronze_num"}
 
 
+def header_wal(db_path: str) -> bool:
+    """L'en-tête SQLite (octets 18-19) note-t-il le mode WAL ? Lu sans ouvrir de connexion."""
+    try:
+        with open(db_path, "rb") as f:
+            return f.read(20)[18:20] == b"\x02\x02"
+    except OSError:
+        return False
+
+
+def reception_state(db_path: str) -> dict:
+    """État d'une base À RÉCEPTION, relevé AVANT toute connexion SQLite (une connexion peut créer -wal/-shm).
+    `completude` : « complete » (pas de WAL), « wal_fourni », ou « indeterminee » (en-tête WAL sans -wal :
+    des transactions validées ont pu rester dans un -wal non transmis)."""
+    wal = header_wal(db_path)
+    side = {suf: os.path.isfile(db_path + suf) for suf in ("-wal", "-shm", "-journal")}
+    if not wal:
+        comp = "complete"
+    elif side["-wal"]:
+        comp = "wal_fourni"
+    else:
+        comp = "indeterminee"
+    return {"en_tete_wal": wal, "compagnons": sorted(k for k, v in side.items() if v), "completude": comp}
+
+
 def connect_ro(db_path: str) -> sqlite3.Connection:
-    """Ouvre une base en lecture seule : la lecture ne peut jamais modifier le fichier d'origine."""
+    """Ouvre une base en lecture seule : la lecture ne peut jamais modifier le fichier d'origine.
+    Base en mode WAL sans aucun compagnon : ouverture `immutable`, pour ne pas créer -wal/-shm à côté
+    du fichier (il n'y a alors aucun WAL à lire)."""
     from pathlib import Path
-    return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    if header_wal(db_path) and not any(os.path.exists(db_path + s) for s in ("-wal", "-shm")):
+        uri += "&immutable=1"
+    return sqlite3.connect(uri, uri=True)
 
 
 def sidecars(db_path: str) -> dict:

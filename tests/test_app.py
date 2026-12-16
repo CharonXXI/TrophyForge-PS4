@@ -53,7 +53,9 @@ def _fake_trp(path, files):
     open(path, "wb").write(hdr + table + blobs)
 
 
-def test_images_trophy_trp(tmp_path):
+def test_images_trophy_trp(tmp_path, monkeypatch):
+    # cache d'images isolé : ne dépend pas d'un dossier de l'utilisateur accessible en écriture (relecture Codex 003)
+    monkeypatch.setattr("ps3trophy.paths.DATA", str(tmp_path / "cache"))
     from ps4trophy.trpfile import extract_png
     png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
     conf = tmp_path / "conf" / "NPWR13087_00"
