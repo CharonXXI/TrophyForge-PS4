@@ -62,7 +62,7 @@ Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophé
 
 | Élément | Validation | Échantillon | Généralisation |
 |---|---|---|---|
-| Format `TRPTITLE.DAT` / `TRPTRANS.DAT` (dates, compteurs, journal) | Reproduit à l'octet près | 1 jeu, 3 états successifs | À élargir |
+| Format `TRPTITLE.DAT` / `TRPTRANS.DAT` (dates, compteurs, journal) | Reproduit à l'octet près (hors champs tirés par la console) | **2 jeux**, 4 déblocages réels en jeu | À élargir |
 | Fichiers modifiés acceptés à l'import Apollo | Vérifié sur console (ré-export identique) | 1 jeu | À élargir |
 | Octet 0x600+0x60 / 0x700+0x20 = bitset des trophées obtenus | Vérifié sur console (platine fantôme corrigé : 0 · 1 · 1 · 0, 11 %) | 1 jeu | Limitée |
 | Affichage d'un trophée avec la date choisie | Vérifié sur console | 1 jeu | Limitée |
@@ -72,7 +72,8 @@ Elle affiche aussi les images du jeu, qu'elle lit dans `TROPHY.TRP`. Les trophé
 | **Perte de trophées lors de cette recréation** | Observée (3 trophées obtenus → non obtenus, sur 2 jeux jamais touchés par l'outil) | 1 événement | Cause non démontrée |
 | `TROPHY.TRP` : images PNG en clair, textes `.ESFM` chiffrés | Vérifié | 1 jeu | À élargir |
 | Erreur NP-35645-3 (tous les jeux) | Observée | 1 console | Cause inconnue, signification officielle inconnue |
-| 4 octets du journal (+60) | Inconnus (octets aléatoires acceptés à l'import) | 1 échantillon réel | Non établie |
+| 4 octets du journal (+60) | Inconnus. Observé sur **28 valeurs réelles** : multiples de 0x10 avec le bit 4 à 1, plage étroite (0x8138… – 0x820C…), valeurs répétées pour des déblocages rapprochés d'une même session, sans lien avec l'heure. Allure d'une adresse mémoire du jeu plutôt que d'une somme de contrôle (hypothèse). L'outil continue d'y écrire des octets aléatoires et ne cherche pas à imiter ces valeurs. | 2 jeux | Non établie |
+| Heure de lancement du jeu (0x600 + 0x20) | Observé : mise à jour à chaque lancement du jeu | 1 jeu, 3 lancements | À élargir |
 | Champ `revision` (sha1) de la base | Inconnu : ne correspond à aucun SHA-1 de fichier, bloc ou entrée testé | 1 profil | Non établie |
 | Compilation autonome (PyInstaller) | Non testée | 0 | Non établie |
 | Homebrew PS4 | Prévu | — | — |
