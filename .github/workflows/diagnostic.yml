@@ -15,39 +15,30 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
-  # 1) Suite de tests complète, réellement exécutée sur chaque système
-  tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1 libfontconfig1 libdbus-1-3
-      - run: python -m pip install -r requirements.txt pytest
-      - run: python -m pytest -v -p no:cacheprovider
-
-  # 2) Compilation dans un environnement minimal et épinglé
-  build:
-    needs: tests
+  # 1) Chaîne complète PAR SYSTÈME : tests des sources → compilation minimale épinglée → contrôle du binaire
+  #    extrait de l'archive → publication de l'artefact. Un système indisponible (file macOS saturée) ne bloque
+  #    plus les autres. (relecture Codex, message 016)
+  pipeline:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: windows-latest, label: windows-x64 }
-          - { os: macos-latest, label: macos-arm64 }   # macos-15 : files d'attente saturées ; le contrôle minos garantit la politique
+          - { os: macos-latest, label: macos-arm64 }
           - { os: ubuntu-latest, label: linux-x64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1 libfontconfig1 libdbus-1-3
+      - name: Tests des sources
+        shell: bash
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python -m pytest -v -p no:cacheprovider
       - name: Environnement minimal
         shell: bash
         run: |
@@ -74,46 +65,11 @@ jobs:
           elif [ "$RUNNER_OS" = "macOS" ]; then ditto -c -k --keepParent "TrophyForgePS4 Diagnostic.app" "../$N.zip"
           else zip -qr "../$N.zip" TrophyForgePS4-Diagnostic; fi
           cd .. && du -sh dist/* "$N.zip" | tee taille-${{ matrix.label }}.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: build-${{ matrix.label }}
-          path: |
-            ${{ env.ARCHIVE }}
-            taille-${{ matrix.label }}.txt
-            macos-compat.json
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # 3) Le MÊME programme compilé, lancé sans Python sur plusieurs versions du système
-  run-compiled:
-    needs: build
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, label: macos-arm64 }
-          - { os: macos-latest, label: macos-arm64 }
-          - { os: windows-latest, label: windows-x64 }
-          - { os: ubuntu-latest, label: linux-x64 }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1 libfontconfig1 libdbus-1-3
-      - uses: actions/download-artifact@v4
-        with: { name: "build-${{ matrix.label }}", path: art }
-      - name: Version du système
+      - name: Décompression de l'archive produite (on teste exactement ce qui sera distribué)
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then sw_vers; uname -m; elif [ "$RUNNER_OS" = "Windows" ]; then cmd //c ver; else uname -a; fi
-      - name: Décompression
-        shell: bash
-        run: |
-          cd art
-          if [ "$RUNNER_OS" = "macOS" ]; then ditto -x -k TrophyForgeDiagnostic-*.zip .; else python -m zipfile -e TrophyForgeDiagnostic-*.zip . && chmod -R u+x . ; fi
+          mkdir -p art && cd art
+          if [ "$RUNNER_OS" = "macOS" ]; then ditto -x -k "../$ARCHIVE" .; else python -m zipfile -e "../$ARCHIVE" . && chmod -R u+x . ; fi
           ls
       - name: Bases de test (chemin avec accent et espace)
         shell: bash
@@ -149,12 +105,78 @@ jobs:
           path: smoke/rapport*
           if-no-files-found: ignore
           retention-days: 14
+      - name: Publication de l'artefact (seulement si tests, compilation et contrôle du binaire ont réussi)
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.label }}
+          path: |
+            ${{ env.ARCHIVE }}
+            taille-${{ matrix.label }}.txt
+            macos-compat.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # 2) Vérification supplémentaire du binaire macOS sur macOS 15 (n'empêche jamais la publication)
+  run-compiled-macos15:
+    needs: pipeline
+    if: ${{ !cancelled() }}
+    continue-on-error: true
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: "build-macos-arm64", path: art0 }
+      - name: Version du système
+        run: sw_vers; uname -m
+      - name: Décompression
+        shell: bash
+        run: |
+          echo "ARCHIVE=$(ls art0/TrophyForgeDiagnostic-*.zip)" >> $GITHUB_ENV
+          mkdir art && cd art && ditto -x -k ../art0/TrophyForgeDiagnostic-*.zip . && ls
+      - name: Bases de test (chemin avec accent et espace)
+        shell: bash
+        run: |
+          mkdir -p "smoke/dossier é espace"
+          cp exemples/A_Way_Out_NPWR13087_00/4_export_apres_import/trophy_local.db "smoke/dossier é espace/avant.db"
+          python - <<'PY'
+          import shutil, sqlite3
+          d = "smoke/dossier é espace/"
+          shutil.copy(d + "avant.db", d + "après.db")
+          c = sqlite3.connect(d + "après.db")
+          c.execute("UPDATE tbl_trophy_flag SET unlocked=0 WHERE trophyid=1")
+          c.execute("UPDATE tbl_trophy_title SET id = id + 9")
+          c.execute("UPDATE tbl_trophy_flag SET title_id = title_id + 9")
+          c.commit(); c.close()
+          shutil.copy(d + "avant.db", d + "wal_ferme.db")
+          c = sqlite3.connect(d + "wal_ferme.db"); c.execute("PRAGMA journal_mode=WAL"); c.close()
+          PY
+          ls -a "smoke/dossier é espace"
+      - name: Exécution du programme compilé (sans Python)
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then EXE="art/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic.exe"
+          elif [ "$RUNNER_OS" = "macOS" ]; then EXE="art/TrophyForgePS4 Diagnostic.app/Contents/MacOS/TrophyForgePS4-Diagnostic"
+          else EXE="art/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic"; fi
+          python packaging/smoke_test.py "$EXE" smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db" "smoke/dossier é espace/wal_ferme.db"
+      - name: Rapports du contrôle (anonymisés, données d'exemple)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-macos-15
+          path: smoke/rapport*
+          if-no-files-found: ignore
+          retention-days: 14
 
   # 4) Archives finales + empreintes, calculées après la création définitive des archives
+  #    Chaque archive présente a passé SA chaîne complète (l'artefact n'est publié qu'en fin de chaîne réussie).
+  #    Un système absent est signalé dans PLATEFORMES.txt au lieu de bloquer les autres.
   release-bundle:
-    needs: [build, run-compiled]
-    # macOS 15 est une vérification supplémentaire : son indisponibilité (capacité GitHub) ne bloque pas le paquet
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [pipeline, run-compiled-macos15]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -162,7 +184,9 @@ jobs:
         with: { path: art, pattern: "build-*", merge-multiple: true }
       - name: SHA256SUMS
         run: |
-          mkdir out && cp art/TrophyForgeDiagnostic-*.zip art/macos-compat.json out/ && cp CHANGELOG.md LICENSE out/ && V=$(python3 -c "import sys; sys.path.insert(0,'.'); from ps4trophy.version import DIAGNOSTIC_VERSION as v; print(v)") && sed "s/__VERSION__/$V/g" packaging/LISEZMOI-diagnostic.txt > out/LISEZMOI.txt
+          ls art/TrophyForgeDiagnostic-*.zip >/dev/null 2>&1 || { echo "Aucune plateforme n'a passé sa chaîne complète"; exit 1; }
+          mkdir out && cp art/TrophyForgeDiagnostic-*.zip out/ && cp CHANGELOG.md LICENSE out/ && { cp art/macos-compat.json out/ 2>/dev/null || true; }
+          for l in windows-x64 macos-arm64 linux-x64; do if ls art/*-$l.zip >/dev/null 2>&1; then echo "$l : présent (tests, compilation et contrôle du binaire réussis)"; else echo "$l : ABSENT (chaîne non terminée ou en échec, voir l'exécution)"; fi; done | tee out/PLATEFORMES.txt && V=$(python3 -c "import sys; sys.path.insert(0,'.'); from ps4trophy.version import DIAGNOSTIC_VERSION as v; print(v)") && sed "s/__VERSION__/$V/g" packaging/LISEZMOI-diagnostic.txt > out/LISEZMOI.txt
           cat art/taille-*.txt > out/TAILLES.txt
           cd out && sha256sum TrophyForgeDiagnostic-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt TAILLES.txt
       - uses: actions/upload-artifact@v4
