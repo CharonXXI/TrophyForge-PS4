@@ -129,7 +129,10 @@ jobs:
           c.execute("UPDATE tbl_trophy_title SET id = id + 9")
           c.execute("UPDATE tbl_trophy_flag SET title_id = title_id + 9")
           c.commit(); c.close()
+          shutil.copy(d + "avant.db", d + "wal_ferme.db")
+          c = sqlite3.connect(d + "wal_ferme.db"); c.execute("PRAGMA journal_mode=WAL"); c.close()
           PY
+          ls -a "smoke/dossier é espace"
       - name: Exécution du programme compilé (sans Python)
         timeout-minutes: 6
         shell: bash
@@ -137,7 +140,15 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then EXE="art/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic.exe"
           elif [ "$RUNNER_OS" = "macOS" ]; then EXE="art/TrophyForgePS4 Diagnostic.app/Contents/MacOS/TrophyForgePS4-Diagnostic"
           else EXE="art/TrophyForgePS4-Diagnostic/TrophyForgePS4-Diagnostic"; fi
-          python packaging/smoke_test.py "$EXE" smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db"
+          python packaging/smoke_test.py "$EXE" smoke/rapport.txt "smoke/dossier é espace/avant.db" "smoke/dossier é espace/après.db" "smoke/dossier é espace/wal_ferme.db"
+      - name: Rapports du contrôle (anonymisés, données d'exemple)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke/rapport*
+          if-no-files-found: ignore
+          retention-days: 14
 
   # 4) Archives finales + empreintes, calculées après la création définitive des archives
   release-bundle:

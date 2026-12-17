@@ -10,18 +10,38 @@ CE QUE C'EST
   Elle signale notamment les trophées obtenus qui ont disparu, les renumérotations internes, les
   incohérences de compteurs et l'intégrité SQLite.
 
-CONFIGURATION
+CONFIGURATION — MAC
   - macOS 12.0 ou plus récent (voir macos-compat.json pour le relevé exact de cette compilation).
   - Mac Apple Silicon (M1 et suivants) UNIQUEMENT. Pas de version Intel.
   - Validé humainement sur : MacBook Pro M1, macOS 26.6. Les versions 12 à 14 sont déclarées, non testées.
 
-PREMIER LANCEMENT
+CONFIGURATION — WINDOWS
+  - Windows 10 ou 11, 64 bits (x64). Compilé et lancé automatiquement par GitHub Actions ; pas encore
+    validé par un humain sur un PC.
+
+UTILISATION SOUS WINDOWS
+  1. Clic droit sur TrophyForgeDiagnostic-__VERSION__-windows-x64.zip → « Extraire tout… ».
+     Extraire TOUT le dossier : le programme ne fonctionne pas lancé depuis l'intérieur du zip.
+  2. Ouvrir le dossier TrophyForgePS4-Diagnostic et lancer TrophyForgePS4-Diagnostic.exe.
+  3. Le programme n'est PAS signé : Windows peut afficher « Windows a protégé votre ordinateur ».
+     Cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
+     Si Windows bloque autrement, noter le message EXACT (ou une capture) et le transmettre.
+  4. Vérifier l'archive (facultatif) : dans PowerShell,
+     Get-FileHash TrophyForgeDiagnostic-__VERSION__-windows-x64.zip -Algorithm SHA256
+
+PREMIER LANCEMENT — MAC
   L'application n'est PAS signée par Apple : clic droit sur l'application → Ouvrir → Ouvrir.
   (Ou Réglages Système → Confidentialité et sécurité → « Ouvrir quand même ».)
 
-VÉRIFIER L'ARCHIVE
+VÉRIFIER L'ARCHIVE — MAC
   shasum -a 256 TrophyForgeDiagnostic-__VERSION__-macos-arm64.zip
   Le résultat doit être identique à la ligne correspondante de SHA256SUMS.txt.
+
+BONNES PRATIQUES (TOUS SYSTÈMES)
+  - Analyser uniquement des COPIES de trophy_local.db, jamais le fichier d'origine de la console.
+  - Si un fichier trophy_local.db-wal existe à côté de la base, le copier aussi, dans le même dossier.
+  - Pour demander de l'aide, partager UNIQUEMENT le rapport anonymisé (ou statistiques) ; jamais le rapport
+    privé, ni les bases elles-mêmes.
 
 LIMITES — À LIRE
   - Outil EXPÉRIMENTAL. Il CONSTATE des différences ; il n'en explique pas la cause.
@@ -32,7 +52,8 @@ LIMITES — À LIRE
   - Aucune connexion réseau, aucune télémétrie, aucun historique des fichiers ouverts.
 
 FICHIERS DE CE PAQUET
-  TrophyForgeDiagnostic-__VERSION__-macos-arm64.zip   l'application
+  TrophyForgeDiagnostic-__VERSION__-macos-arm64.zip   l'application pour Mac
+  TrophyForgeDiagnostic-__VERSION__-windows-x64.zip   l'application pour Windows (selon le paquet)
   SHA256SUMS.txt      empreintes (archive et dossier de l'application)
   macos-compat.json   relevé de compatibilité macOS de CETTE compilation
   TAILLES.txt         tailles
